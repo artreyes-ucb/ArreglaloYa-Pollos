@@ -121,6 +121,11 @@ export class PaymentsComponent implements OnInit {
 
     if (tipo === 'anticipo') {
       this.formAnticipo.reset({ precioAcordado: sp.precioAcordado || 100, referencia: '' });
+      if (sp.precioBloqueadoPorCotizacion) {
+        this.formAnticipo.controls.precioAcordado.disable();
+      } else {
+        this.formAnticipo.controls.precioAcordado.enable();
+      }
     } else if (tipo === 'pagoFinal') {
       const saldo = Number((sp.precioAcordado * 0.75).toFixed(2));
       this.formPagoFinal.reset({ monto: saldo > 0 ? saldo : sp.precioAcordado, referencia: '' });
@@ -149,6 +154,7 @@ export class PaymentsComponent implements OnInit {
 
   protected cerrarModal(): void {
     if (this.procesando()) return;
+    this.formAnticipo.controls.precioAcordado.enable();
     this.modalActivo.set(null);
   }
 
@@ -260,6 +266,7 @@ export class PaymentsComponent implements OnInit {
     obs$.subscribe({
       next: () => {
         this.procesando.set(false);
+        this.formAnticipo.controls.precioAcordado.enable();
         this.modalActivo.set(null);
         this.mensaje.set(exitoMsg);
         this.cargarServicios();

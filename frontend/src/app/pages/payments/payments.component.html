@@ -231,6 +231,11 @@
             <div class="field">
               <label>Precio total acordado (Bs.)</label>
               <input type="number" step="0.01" formControlName="precioAcordado" />
+              @if (servicioSeleccionado()?.precioBloqueadoPorCotizacion) {
+                <span class="field__hint">
+                  Monto fijado por la cotización aceptada (protegido contra alteraciones).
+                </span>
+              }
               <span class="field__hint">
                 Anticipo calculado (25 %): <strong>Bs. {{ (formAnticipo.controls.precioAcordado.value * 0.25) | number: '1.2-2' }}</strong>
               </span>

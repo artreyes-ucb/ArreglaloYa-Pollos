@@ -62,6 +62,7 @@ export class PaymentsService {
   async listarMisServicios(usuario: Usuario) {
     const qb = this.servicioRepo
       .createQueryBuilder('sp')
+      .leftJoinAndSelect('sp.cotizacion', 'cotizacion')
       .leftJoinAndSelect('sp.solicitud', 'solicitud')
       .leftJoinAndSelect('solicitud.cliente', 'cliente')
       .leftJoinAndSelect('solicitud.categoria', 'categoria')
@@ -105,12 +106,27 @@ export class PaymentsService {
       throw new BadRequestException('El anticipo del 25% ya fue registrado para este servicio');
     }
 
-    const montoAnticipo = Number((dto.precioAcordado * PORCENTAJE_ANTICIPO).toFixed(2));
+    const precioBaseCotizacion = sp.cotizacion
+      ? Number(sp.cotizacion.precioTotal)
+      : Number(sp.precioAcordado);
 
-    sp.precioAcordado = dto.precioAcordado.toFixed(2);
+    let precioFinalAcordado = Number(dto.precioAcordado);
+    if (precioBaseCotizacion > 0) {
+      if (Math.abs(precioFinalAcordado - precioBaseCotizacion) >= 0.01) {
+        throw new BadRequestException(
+          `El precio acordado debe coincidir con la cotización aceptada (Bs. ${precioBaseCotizacion.toFixed(2)})`,
+        );
+      }
+      precioFinalAcordado = precioBaseCotizacion;
+    }
+
+    const montoAnticipo = Number((precioFinalAcordado * PORCENTAJE_ANTICIPO).toFixed(2));
+
+    sp.precioAcordado = precioFinalAcordado.toFixed(2);
     await this.servicioRepo.save(sp);
 
     const pago = this.pagoRepo.create({
+      cotizacion: sp.cotizacion ?? null,
       solicitud: sp.solicitud,
       idProgramacion: sp.idProgramacion,
       programacion: sp,
@@ -170,6 +186,7 @@ export class PaymentsService {
     }
 
     const pago = this.pagoRepo.create({
+      cotizacion: sp.cotizacion ?? null,
       solicitud: sp.solicitud,
       idProgramacion: sp.idProgramacion,
       programacion: sp,
@@ -778,6 +795,7 @@ export class PaymentsService {
     const sp = await this.servicioRepo.findOne({
       where: { idProgramacion },
       relations: {
+        cotizacion: true,
         solicitud: { cliente: true, categoria: true, zona: true },
         perfil: { usuario: true },
       },
@@ -803,14 +821,25 @@ export class PaymentsService {
       this.reembolsoRepo.findOne({ where: { idProgramacion: sp.idProgramacion } }),
     ]);
 
+    const precioEfectivo =
+      Number(sp.precioAcordado) > 0
+        ? Number(sp.precioAcordado)
+        : sp.cotizacion
+          ? Number(sp.cotizacion.precioTotal)
+          : 0;
+
     return {
       idProgramacion: sp.idProgramacion,
+      idCotizacion: sp.cotizacion?.idCotizacion ?? null,
+      precioBloqueadoPorCotizacion: Boolean(
+        sp.cotizacion && Number(sp.cotizacion.precioTotal) > 0,
+      ),
       estado: sp.estado,
       fechaServicio: sp.fechaServicio,
       horaInicio: sp.horaInicio,
       horaFin: sp.horaFin,
-      precioAcordado: Number(sp.precioAcordado),
-      anticipoReferencia25: Number((Number(sp.precioAcordado) * PORCENTAJE_ANTICIPO).toFixed(2)),
+      precioAcordado: precioEfectivo,
+      anticipoReferencia25: Number((precioEfectivo * PORCENTAJE_ANTICIPO).toFixed(2)),
       marcadoTerminadoPorTrabajador: sp.marcadoTerminadoPorTrabajador,
       fechaDeclaracionTrabajador: sp.fechaDeclaracionTrabajador,
       confirmadoPorCliente: sp.confirmadoPorCliente,
