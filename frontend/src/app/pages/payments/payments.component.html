@@ -20,6 +20,30 @@
     <div class="alert alert--error" role="alert">{{ error() }}</div>
   }
 
+  @if (rolActivo() === 'TRABAJADOR' && miReputacion(); as rep) {
+    <div class="card" style="margin-bottom: 1rem;">
+      <div class="card__body">
+        <strong>Mi reputación profesional (CU-08):</strong>
+        @if (rep.totalEvaluaciones === 0) {
+          <span class="text-muted"> Aún no tienes calificaciones registradas.</span>
+        } @else {
+          <span>
+            ⭐ <strong>{{ rep.promedioCalificacion | number: '1.1-2' }} / 5.0</strong>
+            ({{ rep.totalEvaluaciones }} {{ rep.totalEvaluaciones === 1 ? 'evaluación' : 'evaluaciones' }})
+          </span>
+          <button
+            class="btn btn--secondary btn--sm"
+            type="button"
+            style="margin-left: 0.75rem;"
+            (click)="verReputacionTrabajador(rep.idTrabajador, auth.usuario()?.nombres + ' ' + auth.usuario()?.apellidos)"
+          >
+            Ver mis reseñas
+          </button>
+        }
+      </div>
+    </div>
+  }
+
   @if (cargando()) {
     <div class="card"><div class="card__body empty-state">Cargando servicios…</div></div>
   } @else if (servicios().length === 0) {
@@ -48,7 +72,17 @@
 
           <div class="meta-row">
             <span><strong>Cliente:</strong> {{ sp.cliente.nombre }}</span>
-            <span><strong>Trabajador:</strong> {{ sp.trabajador.nombre }}</span>
+            <span>
+              <strong>Trabajador:</strong> {{ sp.trabajador.nombre }}
+              <button
+                class="btn btn--secondary btn--sm"
+                type="button"
+                style="margin-left: 0.4rem; padding: 0.15rem 0.5rem; font-size: 0.78rem;"
+                (click)="verReputacionTrabajador(sp.trabajador.idUsuario, sp.trabajador.nombre)"
+              >
+                Ver reputación
+              </button>
+            </span>
             <span><strong>Cita:</strong> {{ sp.fechaServicio }} ({{ sp.horaInicio.slice(0, 5) }} - {{ sp.horaFin.slice(0, 5) }})</span>
           </div>
 
@@ -220,6 +254,7 @@
             @case ('reclamo') { Presentar reclamo formal }
             @case ('resolverReclamo') { Resolver reclamo (Admin) }
             @case ('resolverReembolso') { Resolver reembolso (Admin) }
+            @case ('reputacion') { Reputación y reseñas — {{ reputacionTrabajadorNombre() }} }
           }
         </h2>
         <button class="modal__close" type="button" (click)="cerrarModal()">×</button>
@@ -356,6 +391,46 @@
             </div>
             <button class="btn btn--primary" type="submit" [disabled]="procesando()">Guardar decisión</button>
           </form>
+        }
+
+        @if (modalActivo() === 'reputacion') {
+          @if (!reputacionSeleccionada()) {
+            <p class="text-muted">Cargando historial de calificaciones…</p>
+          } @else if (reputacionSeleccionada(); as rep) {
+            <div class="stack">
+              <div class="sub-box sub-box--info">
+                @if (rep.totalEvaluaciones === 0) {
+                  <strong>Sin evaluaciones registradas aún</strong>
+                } @else {
+                  <strong>Promedio general:</strong> ⭐ {{ rep.promedioCalificacion | number: '1.1-2' }} / 5.0
+                  ({{ rep.totalEvaluaciones }} {{ rep.totalEvaluaciones === 1 ? 'reseña' : 'reseñas' }})
+                  <div class="field__hint" style="margin-top: 0.35rem;">
+                    5★: {{ rep.distribucion[5] || 0 }} |
+                    4★: {{ rep.distribucion[4] || 0 }} |
+                    3★: {{ rep.distribucion[3] || 0 }} |
+                    2★: {{ rep.distribucion[2] || 0 }} |
+                    1★: {{ rep.distribucion[1] || 0 }}
+                  </div>
+                }
+              </div>
+
+              @if (rep.resenasRecientes.length > 0) {
+                <div class="stack">
+                  @for (r of rep.resenasRecientes; track r.idEvaluacion) {
+                    <div class="sub-box">
+                      <div>
+                        <strong>{{ r.puntuacion }} / 5 ★</strong> · {{ r.clienteNombre }}
+                        <span class="chip">{{ r.categoria }}</span>
+                      </div>
+                      @if (r.comentario) {
+                        <p style="margin: 0.35rem 0 0;">"{{ r.comentario }}"</p>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
         }
       </div>
     </div>

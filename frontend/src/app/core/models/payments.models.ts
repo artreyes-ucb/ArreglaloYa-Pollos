@@ -88,3 +88,20 @@ export interface ServicioEconomicoItem {
   reclamos: ReclamoItem[];
   reembolso: ReembolsoItem | null;
 }
+
+export interface ResenaPublicaItem {
+  idEvaluacion: string;
+  puntuacion: number;
+  comentario: string | null;
+  fechaEvaluacion: string;
+  clienteNombre: string;
+  categoria: string;
+}
+
+export interface ReputacionTrabajador {
+  idTrabajador: string;
+  promedioCalificacion: number;
+  totalEvaluaciones: number;
+  distribucion: Record<number, number>;
+  resenasRecientes: ResenaPublicaItem[];
+}

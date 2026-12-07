@@ -1,12 +1,7 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import {
-  PagoItem,
-  ReclamoItem,
-  ReembolsoItem,
-  ServicioEconomicoItem,
-} from '../../core/models/payments.models';
+import { PagoItem, ReclamoItem, ReembolsoItem, ReputacionTrabajador, ServicioEconomicoItem, } from '../../core/models/payments.models';
 import { AuthService } from '../../core/services/auth.service';
 import { NotificationsService } from '../../core/services/notifications.service';
 import { PaymentsService } from '../../core/services/payments.service';
@@ -22,7 +17,8 @@ type ModalTipo =
   | 'evaluar'
   | 'reclamo'
   | 'resolverReclamo'
-  | 'resolverReembolso';
+  | 'resolverReembolso'
+  | 'reputacion';
 
 @Component({
   selector: 'app-payments',
@@ -48,6 +44,9 @@ export class PaymentsComponent implements OnInit {
   protected readonly reclamoSeleccionado = signal<ReclamoItem | null>(null);
   protected readonly reembolsoSeleccionado = signal<ReembolsoItem | null>(null);
 
+  protected readonly reputacionSeleccionada = signal<ReputacionTrabajador | null>(null);
+  protected readonly reputacionTrabajadorNombre = signal('');
+  protected readonly miReputacion = signal<ReputacionTrabajador | null>(null);
   protected readonly rolActivo = computed(() => this.auth.usuario()?.rolActivo ?? 'CLIENTE');
   protected readonly esAdmin = computed(
     () => this.rolActivo() === 'ADMIN' || this.rolActivo() === 'SUPERADMIN',
@@ -104,6 +103,15 @@ export class PaymentsComponent implements OnInit {
       next: (lista) => {
         this.servicios.set(lista);
         this.cargando.set(false);
+        const user = this.auth.usuario();
+        if (user && this.rolActivo() === 'TRABAJADOR') {
+          this.paymentsService.obtenerReputacionTrabajador(user.id).subscribe({
+            next: (rep) => this.miReputacion.set(rep),
+            error: () => this.miReputacion.set(null),
+          });
+        } else {
+          this.miReputacion.set(null);
+        }
       },
       error: (err: unknown) => {
         this.cargando.set(false);
@@ -150,6 +158,20 @@ export class PaymentsComponent implements OnInit {
     this.reembolsoSeleccionado.set(reembolso);
     this.formResolverReembolso.reset({ estado: 'APROBADO', observacionAdmin: '' });
     this.modalActivo.set('resolverReembolso');
+  }
+
+  protected verReputacionTrabajador(idTrabajador: string, nombreTrabajador: string): void {
+    this.error.set('');
+    this.reputacionTrabajadorNombre.set(nombreTrabajador);
+    this.reputacionSeleccionada.set(null);
+    this.modalActivo.set('reputacion');
+    this.paymentsService.obtenerReputacionTrabajador(idTrabajador).subscribe({
+      next: (rep) => this.reputacionSeleccionada.set(rep),
+      error: (err: unknown) => {
+        this.modalActivo.set(null);
+        this.error.set(mensajeDeError(err, 'No se pudo cargar la reputación del trabajador.'));
+      },
+    });
   }
 
   protected cerrarModal(): void {

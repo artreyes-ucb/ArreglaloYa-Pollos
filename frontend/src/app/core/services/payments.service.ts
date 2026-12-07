@@ -8,6 +8,7 @@ import {
   PagoItem,
   ReclamoItem,
   ReembolsoItem,
+  ReputacionTrabajador,
   ServicioEconomicoItem,
 } from '../models/payments.models';
 
@@ -122,6 +123,12 @@ export class PaymentsService {
     return this.http.patch<ReclamoItem>(
       `${this.baseUrl}/reclamos/${idReclamo}/resolve`,
       payload,
+    );
+  }
+
+  obtenerReputacionTrabajador(idTrabajador: string): Observable<ReputacionTrabajador> {
+    return this.http.get<ReputacionTrabajador>(
+      `${this.baseUrl}/workers/${idTrabajador}/reputation`,
     );
   }
 }

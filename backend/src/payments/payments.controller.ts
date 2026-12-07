@@ -156,6 +156,15 @@ export class PaymentsController {
     return this.paymentsService.crearEvaluacion(usuario, idProgramacion, dto);
   }
 
+  @Get('workers/:idTrabajador/reputation')
+  @Roles(Rol.CLIENTE, Rol.TRABAJADOR, Rol.ADMIN, Rol.SUPERADMIN)
+  @ApiOperation({ summary: 'Consultar reputación y reseñas públicas de un trabajador (CU-08 / HU-F15)' })
+  obtenerReputacionTrabajador(
+    @Param('idTrabajador', new ParseUUIDPipe()) idTrabajador: string,
+  ) {
+    return this.paymentsService.obtenerReputacionTrabajador(idTrabajador);
+  }
+
   @Post('services/:idProgramacion/reclamo')
   @Roles(Rol.CLIENTE)
   @ApiOperation({ summary: 'Presentar reclamo formal dentro de 7 días (CU-07 / HU-F16)' })

@@ -704,6 +704,48 @@ export class PaymentsService {
   }
 
   /**
+   * Tarjeta 6 [CU-08][HU-F15]: Consultar reputación agregada y reseñas recientes de un trabajador.
+   */
+  async obtenerReputacionTrabajador(idTrabajador: string) {
+    const evaluaciones = await this.evaluacionRepo.find({
+      where: { idTrabajador },
+      relations: { cliente: true, programacion: { solicitud: { categoria: true } } },
+      order: { fechaEvaluacion: 'DESC' },
+    });
+
+    const totalEvaluaciones = evaluaciones.length;
+    const distribucion: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+
+    let suma = 0;
+    for (const ev of evaluaciones) {
+      suma += ev.puntuacion;
+      if (distribucion[ev.puntuacion] !== undefined) {
+        distribucion[ev.puntuacion] += 1;
+      }
+    }
+
+    const promedioCalificacion =
+      totalEvaluaciones > 0 ? Number((suma / totalEvaluaciones).toFixed(2)) : 0;
+
+    return {
+      idTrabajador,
+      promedioCalificacion,
+      totalEvaluaciones,
+      distribucion,
+      resenasRecientes: evaluaciones.slice(0, 10).map((ev) => ({
+        idEvaluacion: ev.idEvaluacion,
+        puntuacion: ev.puntuacion,
+        comentario: ev.comentario,
+        fechaEvaluacion: ev.fechaEvaluacion,
+        clienteNombre: ev.cliente
+          ? `${ev.cliente.nombres} ${ev.cliente.apellidos}`
+          : 'Cliente verificado',
+        categoria: ev.programacion?.solicitud?.categoria?.nombre ?? 'Servicio',
+      })),
+    };
+  }
+
+  /**
    * Tarjeta 7 [CU-07][HU-F16]: Presentar reclamo dentro de los 7 días posteriores a la finalización.
    */
   async crearReclamo(

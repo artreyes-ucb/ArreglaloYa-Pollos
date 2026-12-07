@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, In } from 'typeorm';
+import { Evaluacion } from '../entities/evaluacion.entity';
 import { AuditService } from '../audit/audit.service';
 import { CategoriaServicio } from '../entities/categoria-servicio.entity';
 import { PerfilTrabajador } from '../entities/perfil-trabajador.entity';
@@ -161,12 +162,47 @@ export class WorkersService {
       throw new NotFoundException('Perfil de trabajador no encontrado');
     }
 
+    const evaluaciones = await this.dataSource.getRepository(Evaluacion).find({
+      where: { idTrabajador: perfil.usuario.idUsuario },
+      relations: { cliente: true, programacion: { solicitud: { categoria: true } } },
+      order: { fechaEvaluacion: 'DESC' },
+    });
+
+    const totalEvaluaciones = evaluaciones.length;
+    const distribucion: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    let suma = 0;
+    for (const ev of evaluaciones) {
+      suma += ev.puntuacion;
+      if (distribucion[ev.puntuacion] !== undefined) {
+        distribucion[ev.puntuacion] += 1;
+      }
+    }
+
+    const promedioCalificacion =
+      totalEvaluaciones > 0 ? Number((suma / totalEvaluaciones).toFixed(2)) : 0;
+
     return {
       idPerfil: perfil.idPerfil,
+      idUsuario: perfil.usuario.idUsuario,
       nombres: perfil.usuario.nombres,
       apellidos: perfil.usuario.apellidos,
       descripcion: perfil.descripcion,
       anosExperiencia: perfil.anosExperiencia,
+      reputacion: {
+        promedioCalificacion,
+        totalEvaluaciones,
+        distribucion,
+        resenasRecientes: evaluaciones.slice(0, 10).map((ev) => ({
+          idEvaluacion: ev.idEvaluacion,
+          puntuacion: ev.puntuacion,
+          comentario: ev.comentario,
+          fechaEvaluacion: ev.fechaEvaluacion,
+          clienteNombre: ev.cliente
+            ? `${ev.cliente.nombres} ${ev.cliente.apellidos}`
+            : 'Cliente verificado',
+          categoria: ev.programacion?.solicitud?.categoria?.nombre ?? 'Servicio',
+        })),
+      },
       servicios: perfil.servicios.map((servicio) => ({
         idServicioTrabajador: servicio.idServicioTrabajador,
         categoria: {
