@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditModule } from '../audit/audit.module';
 import { CategoriaServicio } from '../entities/categoria-servicio.entity';
+import { Cotizacion } from '../entities/cotizacion.entity';
 import { FotografiaSolicitud } from '../entities/fotografia-solicitud.entity';
 import { HistorialSolicitud } from '../entities/historial-solicitud.entity';
 import { PerfilTrabajador } from '../entities/perfil-trabajador.entity';
@@ -22,6 +23,7 @@ import { RequestsService } from './requests.service';
       Zona,
       PerfilTrabajador,
       ServicioProgramado,
+      Cotizacion,
     ]),
     AuditModule,
     NotificationsModule,
