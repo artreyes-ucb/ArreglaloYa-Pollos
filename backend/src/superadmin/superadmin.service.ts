@@ -17,6 +17,7 @@ import {
 } from '../common/utils/usuario-response.util';
 import { RegistroAuditoria } from '../entities/registro-auditoria.entity';
 import { Usuario } from '../entities/usuario.entity';
+import { CrearSancionDto, TipoSancion } from './dto/crear-sancion.dto';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import { UpdateAdminDto } from './dto/update-admin.dto';
 
@@ -204,6 +205,59 @@ export class SuperadminService {
     );
 
     return toUsuarioResponse({ ...objetivo, ...cambios });
+  }
+
+  async listarSanciones() {
+    return this.usuarioRepository.manager.query(
+      `SELECT s.id_sancion AS "idSancion", s.id_usuario_afectado AS "idUsuarioAfectado",
+        u.nombres, u.apellidos, u.correo, s.tipo, s.motivo,
+        s.fecha_inicio AS "fechaInicio", s.fecha_fin AS "fechaFin", s.estado,
+        a.nombres AS "adminNombres", a.apellidos AS "adminApellidos"
+       FROM sanciones_usuarios s
+       JOIN usuarios u ON u.id_usuario = s.id_usuario_afectado
+       JOIN usuarios a ON a.id_usuario = s.id_admin_responsable
+       ORDER BY s.fecha_inicio DESC`,
+    );
+  }
+
+  async crearSancion(actor: Usuario, dto: CrearSancionDto) {
+    const afectado = await this.usuarioRepository.findOne({
+      where: { idUsuario: dto.idUsuarioAfectado },
+    });
+    if (!afectado) throw new NotFoundException('Usuario afectado no encontrado');
+    if (afectado.roles.includes(Rol.SUPERADMIN)) {
+      throw new BadRequestException('No se puede sancionar a un SUPERADMIN');
+    }
+    if (dto.tipo === TipoSancion.SUSPENSION_TEMPORAL && !dto.fechaFin) {
+      throw new BadRequestException('La suspensión temporal requiere fechaFin');
+    }
+
+    const fechaFin = dto.tipo === TipoSancion.SUSPENSION_TEMPORAL ? new Date(dto.fechaFin!) : null;
+    if (fechaFin && fechaFin <= new Date()) {
+      throw new BadRequestException('fechaFin debe ser futura');
+    }
+
+    await this.usuarioRepository.manager.transaction(async (manager) => {
+      await manager.query(
+        `INSERT INTO sanciones_usuarios
+          (id_usuario_afectado, id_admin_responsable, tipo, motivo, fecha_fin)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [afectado.idUsuario, actor.idUsuario, dto.tipo, dto.motivo.trim(), fechaFin],
+      );
+      if (dto.tipo !== TipoSancion.AMONESTACION) {
+        await manager.update(Usuario, { idUsuario: afectado.idUsuario }, {
+          estado: EstadoUsuario.SUSPENDIDO,
+          rolActivo: afectado.roles.includes(Rol.CLIENTE) ? Rol.CLIENTE : afectado.roles[0],
+        });
+      }
+    });
+
+    await this.auditService.registrarEvento(actor.idUsuario, 'CREAR_SANCION', 'sanciones_usuarios', afectado.idUsuario, {
+      tipo: dto.tipo,
+      motivo: dto.motivo.trim(),
+      fechaFin: fechaFin?.toISOString() ?? null,
+    });
+    return { message: 'Sanción registrada correctamente' };
   }
 
   async listarAuditoria(): Promise<AuditoriaResponse[]> {

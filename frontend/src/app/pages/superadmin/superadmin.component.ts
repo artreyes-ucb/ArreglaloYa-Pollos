@@ -13,6 +13,9 @@ import {
   PerfilTrabajadorPendiente,
   PerfilTrabajadorRevision,
   RegistroAuditoria,
+  ReportesAdministrativos,
+  SancionUsuario,
+  TipoSancion,
   Rol,
   Usuario,
   ValidarPerfilTrabajadorPayload,
@@ -46,6 +49,14 @@ export class SuperadminComponent implements OnInit, OnDestroy {
 
   protected readonly admins = signal<Usuario[]>([]);
   protected readonly auditoria = signal<RegistroAuditoria[]>([]);
+  protected readonly sanciones = signal<SancionUsuario[]>([]);
+  protected readonly reportes = signal<ReportesAdministrativos | null>(null);
+  protected readonly fechaDesdeReporte = signal('');
+  protected readonly fechaHastaReporte = signal('');
+  protected readonly errorSanciones = signal('');
+  protected readonly errorReportes = signal('');
+  protected readonly procesandoSancion = signal(false);
+  protected readonly tiposSancion: TipoSancion[] = ['AMONESTACION', 'SUSPENSION_TEMPORAL', 'SUSPENSION_DEFINITIVA'];
     protected readonly perfilesPendientes = signal<PerfilTrabajadorPendiente[]>([]);
   protected readonly perfilEnRevision = signal<PerfilTrabajadorRevision | null>(null);
   protected readonly cargandoPerfiles = signal(true);
@@ -100,6 +111,13 @@ export class SuperadminComponent implements OnInit, OnDestroy {
     },
     { validators: contrasenasCoinciden },
   );
+
+  protected readonly formSancion = this.fb.nonNullable.group({
+    idUsuarioAfectado: ['', Validators.required],
+    tipo: ['AMONESTACION' as TipoSancion, Validators.required],
+    motivo: ['', [Validators.required, Validators.maxLength(2000)]],
+    fechaFin: [''],
+  });
 
   protected readonly formEditar = this.fb.nonNullable.group({
     nombres: ['', [Validators.required, Validators.maxLength(100)]],
@@ -165,13 +183,15 @@ export class SuperadminComponent implements OnInit, OnDestroy {
   });
 
     ngOnInit(): void {
-    this.cargarAdmins();
+    if (this.auth.esSuperadmin()) this.cargarAdmins();
     this.cargarAuditoria();
     this.cargarPerfilesPendientes();
+    this.cargarSanciones();
+    this.cargarReportes();
 
     this.intervaloActualizacion = setInterval(() => {
       if (!document.hidden) {
-        this.cargarAdmins(true);
+        if (this.auth.esSuperadmin()) this.cargarAdmins(true);
         this.cargarAuditoria(true);
         this.cargarPerfilesPendientes(true);
       }
@@ -338,11 +358,44 @@ export class SuperadminComponent implements OnInit, OnDestroy {
     });
   }
 
+  protected cargarSanciones(): void {
+    this.superadminService.listarSanciones().subscribe({
+      next: (sanciones) => { this.sanciones.set(sanciones); this.errorSanciones.set(''); },
+      error: (error: unknown) => this.errorSanciones.set(mensajeDeError(error, 'No se pudieron cargar las sanciones.')),
+    });
+  }
+
+  protected crearSancion(): void {
+    if (this.formSancion.invalid || this.procesandoSancion()) {
+      this.formSancion.markAllAsTouched();
+      return;
+    }
+    const { idUsuarioAfectado, tipo, motivo, fechaFin } = this.formSancion.getRawValue();
+    if (tipo === 'SUSPENSION_TEMPORAL' && !fechaFin) {
+      this.errorSanciones.set('Indica la fecha de fin de la suspensión temporal.');
+      return;
+    }
+    this.procesandoSancion.set(true);
+    this.superadminService.crearSancion({ idUsuarioAfectado, tipo, motivo, ...(fechaFin ? { fechaFin: new Date(`${fechaFin}T23:59:59`).toISOString() } : {}) }).subscribe({
+      next: () => { this.procesandoSancion.set(false); this.formSancion.reset({ idUsuarioAfectado: '', tipo: 'AMONESTACION', motivo: '', fechaFin: '' }); this.cargarSanciones(); this.cargarAuditoria(true); this.exito.set('Sanción registrada.'); },
+      error: (error: unknown) => { this.procesandoSancion.set(false); this.errorSanciones.set(mensajeDeError(error, 'No se pudo registrar la sanción.')); },
+    });
+  }
+
+  protected cargarReportes(): void {
+    this.superadminService.obtenerReportes(this.fechaDesdeReporte() || undefined, this.fechaHastaReporte() || undefined).subscribe({
+      next: (reportes) => { this.reportes.set(reportes); this.errorReportes.set(''); },
+      error: (error: unknown) => this.errorReportes.set(mensajeDeError(error, 'No se pudieron cargar los reportes.')),
+    });
+  }
+
   protected actualizarTodo(): void {
     this.exito.set('');
     this.cargarAdmins();
     this.cargarAuditoria();
     this.cargarPerfilesPendientes();
+    this.cargarSanciones();
+    this.cargarReportes();
   }
 
   protected abrirModalCrear(): void {
