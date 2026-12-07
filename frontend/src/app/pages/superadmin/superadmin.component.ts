@@ -17,7 +17,12 @@ import {
   Usuario,
   ValidarPerfilTrabajadorPayload,
 } from '../../core/models/auth.models';
+import {
+  EvaluacionVigenciaResponse,
+  ResumenVigenciaResponse,
+} from '../../core/models/requests.models';
 import { AuthService } from '../../core/services/auth.service';
+import { RequestsService } from '../../core/services/requests.service';
 import { SuperadminService } from '../../core/services/superadmin.service';
 import { mensajeDeError } from '../../core/utils/http-error.util';
 import { contrasenasCoinciden } from '../../core/validators/contrasenas.validator';
@@ -38,6 +43,7 @@ const INTERVALO_ACTUALIZACION_MS = 15_000;
 export class SuperadminComponent implements OnInit, OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly superadminService = inject(SuperadminService);
+  private readonly requestsService = inject(RequestsService);
   protected readonly auth = inject(AuthService);
 
   protected readonly rolesDisponibles: Rol[] = ['CLIENTE', 'TRABAJADOR', 'ADMIN', 'SUPERADMIN'];
@@ -53,6 +59,11 @@ export class SuperadminComponent implements OnInit, OnDestroy {
   protected readonly procesandoValidacion = signal(false);
   protected readonly errorPerfiles = signal('');
   protected readonly observacionRechazo = signal('');
+  protected readonly resumenVigencia = signal<ResumenVigenciaResponse | null>(null);
+  protected readonly resultadoEvaluacionVigencia = signal<EvaluacionVigenciaResponse | null>(null);
+  protected readonly cargandoVigencia = signal(true);
+  protected readonly evaluandoVigencia = signal(false);
+  protected readonly errorVigencia = signal('');
   protected readonly cargandoAdmins = signal(true);
   protected readonly cargandoAuditoria = signal(true);
   protected readonly errorAdmins = signal('');
@@ -168,12 +179,14 @@ export class SuperadminComponent implements OnInit, OnDestroy {
     this.cargarAdmins();
     this.cargarAuditoria();
     this.cargarPerfilesPendientes();
+    this.cargarResumenVigencia();
 
     this.intervaloActualizacion = setInterval(() => {
       if (!document.hidden) {
         this.cargarAdmins(true);
         this.cargarAuditoria(true);
         this.cargarPerfilesPendientes(true);
+        this.cargarResumenVigencia(true);
       }
     }, INTERVALO_ACTUALIZACION_MS);
   }
@@ -338,11 +351,86 @@ export class SuperadminComponent implements OnInit, OnDestroy {
     });
   }
 
+  protected cargarResumenVigencia(silencioso = false): void {
+    if (!silencioso) {
+      this.cargandoVigencia.set(true);
+    }
+
+    this.requestsService.obtenerResumenVigencia().subscribe({
+      next: (resumen) => {
+        this.resumenVigencia.set(resumen);
+        this.cargandoVigencia.set(false);
+        this.errorVigencia.set('');
+      },
+      error: (error: unknown) => {
+        this.cargandoVigencia.set(false);
+        if (!silencioso) {
+          this.errorVigencia.set(
+            mensajeDeError(error, 'No se pudo cargar el resumen de vigencia de solicitudes.'),
+          );
+        }
+      },
+    });
+  }
+
+  protected ejecutarEvaluacionVigencia(): void {
+    if (this.evaluandoVigencia()) {
+      return;
+    }
+
+    this.evaluandoVigencia.set(true);
+    this.errorVigencia.set('');
+    this.exito.set('');
+
+    this.requestsService.evaluarVigencia().subscribe({
+      next: (res) => {
+        this.evaluandoVigencia.set(false);
+        this.resultadoEvaluacionVigencia.set(res);
+        this.exito.set(
+          `Control de vigencia ejecutado: ${res.evaluadas} solicitud(es) revisadas, ${res.pasadasAPrioridadReducida} pasadas a prioridad reducida y ${res.pasadasAVencida} marcadas como vencidas.`,
+        );
+        this.cargarResumenVigencia(true);
+        this.cargarAuditoria(true);
+      },
+      error: (error: unknown) => {
+        this.evaluandoVigencia.set(false);
+        this.errorVigencia.set(
+          mensajeDeError(error, 'No se pudo ejecutar la evaluación de vigencia.'),
+        );
+      },
+    });
+  }
+
+  protected etiquetaEstadoSolicitud(estado: string): string {
+    const mapa: Record<string, string> = {
+      ACTIVA: 'Activa',
+      EN_COTIZACION: 'En cotización',
+      PRIORIDAD_REDUCIDA: 'Prioridad reducida',
+      VENCIDA: 'Vencida',
+    };
+    return mapa[estado] ?? estado;
+  }
+
+  protected claseEstadoSolicitud(estado: string): string {
+    switch (estado) {
+      case 'ACTIVA':
+      case 'EN_COTIZACION':
+        return 'badge badge--activo';
+      case 'PRIORIDAD_REDUCIDA':
+        return 'badge badge--suspendido';
+      case 'VENCIDA':
+        return 'badge badge--inactivo';
+      default:
+        return 'badge badge--neutral';
+    }
+  }
+
   protected actualizarTodo(): void {
     this.exito.set('');
     this.cargarAdmins();
     this.cargarAuditoria();
     this.cargarPerfilesPendientes();
+    this.cargarResumenVigencia();
   }
 
   protected abrirModalCrear(): void {

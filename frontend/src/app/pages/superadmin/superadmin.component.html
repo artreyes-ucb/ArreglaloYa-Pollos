@@ -311,6 +311,153 @@
   <article class="card seccion">
     <div class="card__header">
       <div>
+        <h2>Control de Vigencia de Solicitudes (RF-09)</h2>
+        <p>
+          Supervisa las reglas automáticas de 3 días sin respuesta (prioridad reducida) y 30 días de
+          vigencia máxima (caducidad).
+        </p>
+      </div>
+
+      <div class="celda-acciones">
+        <button
+          class="btn btn--secondary btn--sm"
+          type="button"
+          (click)="cargarResumenVigencia()"
+          [disabled]="cargandoVigencia() || evaluandoVigencia()"
+        >
+          Actualizar
+        </button>
+        <button
+          class="btn btn--primary btn--sm"
+          type="button"
+          (click)="ejecutarEvaluacionVigencia()"
+          [disabled]="evaluandoVigencia()"
+        >
+          @if (evaluandoVigencia()) {
+            <span class="spinner" aria-hidden="true"></span>
+          }
+          {{ evaluandoVigencia() ? 'Evaluando…' : 'Evaluar vigencia ahora' }}
+        </button>
+      </div>
+    </div>
+
+    @if (errorVigencia()) {
+      <div class="auditoria-error">
+        <div class="alert alert--error" role="alert">{{ errorVigencia() }}</div>
+      </div>
+    }
+
+    @if (resultadoEvaluacionVigencia(); as evalRes) {
+      <div class="vigencia-banner">
+        <div class="alert alert--info" role="status">
+          Última evaluación manual ({{ formatearFecha(evalRes.fechaEvaluacion) }}):
+          <strong>{{ evalRes.evaluadas }}</strong> revisadas ·
+          <strong>{{ evalRes.pasadasAPrioridadReducida }}</strong> pasadas a prioridad reducida ·
+          <strong>{{ evalRes.pasadasAVencida }}</strong> marcadas como vencidas.
+        </div>
+      </div>
+    }
+
+    @if (cargandoVigencia() && !resumenVigencia()) {
+      <div class="empty-state">
+        <span class="spinner spinner--dark" aria-hidden="true"></span>
+        <strong>Cargando resumen de vigencia…</strong>
+      </div>
+    } @else if (resumenVigencia(); as resumen) {
+      <div class="card__body stack">
+        <div class="vigencia-grid">
+          <div class="vigencia-metric">
+            <span class="vigencia-metric__label">Activas (&lt; {{ resumen.reglas.diasPerdidaPrioridad }} días)</span>
+            <strong class="vigencia-metric__val">{{ resumen.totales.activas }}</strong>
+          </div>
+          <div class="vigencia-metric">
+            <span class="vigencia-metric__label">En cotización</span>
+            <strong class="vigencia-metric__val">{{ resumen.totales.enCotizacion }}</strong>
+          </div>
+          <div class="vigencia-metric vigencia-metric--warning">
+            <span class="vigencia-metric__label">Prioridad reducida (&gt; {{ resumen.reglas.diasPerdidaPrioridad }} días)</span>
+            <strong class="vigencia-metric__val">{{ resumen.totales.prioridadReducida }}</strong>
+          </div>
+          <div class="vigencia-metric vigencia-metric--danger">
+            <span class="vigencia-metric__label">Vencidas (&gt; {{ resumen.reglas.diasCaducidadMaxima }} días)</span>
+            <strong class="vigencia-metric__val">{{ resumen.totales.vencidas }}</strong>
+          </div>
+        </div>
+
+        @if (resumen.totales.pendientesPerdidaPrioridad > 0 || resumen.totales.pendientesCaducidad > 0) {
+          <div class="alert alert--warning" role="status">
+            <span>
+              Existen solicitudes pendientes de transición:
+              <strong>{{ resumen.totales.pendientesPerdidaPrioridad }}</strong> superaron los
+              {{ resumen.reglas.diasPerdidaPrioridad }} días sin respuesta y
+              <strong>{{ resumen.totales.pendientesCaducidad }}</strong> alcanzaron el límite de
+              {{ resumen.reglas.diasCaducidadMaxima }} días. Pulsa «Evaluar vigencia ahora» para aplicar
+              las reglas RF-09.
+            </span>
+          </div>
+        }
+
+        @if (resumen.proximasAVencer.length === 0) {
+          <div class="empty-state" style="padding: 1.5rem 1rem">
+            <strong>No hay solicitudes abiertas próximas a vencer</strong>
+            <p>Cuando existan solicitudes activas o en cotización aparecerán ordenadas aquí por fecha de caducidad.</p>
+          </div>
+        } @else {
+          <div class="tabla-wrap">
+            <table class="tabla tabla--apilable">
+              <thead>
+                <tr>
+                  <th scope="col">Referencia</th>
+                  <th scope="col">Categoría y zona</th>
+                  <th scope="col">Cliente</th>
+                  <th scope="col">Estado actual</th>
+                  <th scope="col">Antigüedad</th>
+                  <th scope="col">Restante</th>
+                  <th scope="col">Regla RF-09</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (sol of resumen.proximasAVencer; track sol.idSolicitud) {
+                  <tr>
+                    <td data-label="Referencia"><strong>#{{ sol.referencia }}</strong></td>
+                    <td data-label="Categoría y zona">
+                      <div class="celda-principal">
+                        <strong>{{ sol.categoria }}</strong>
+                        <span>{{ sol.zona }}</span>
+                      </div>
+                    </td>
+                    <td data-label="Cliente">{{ sol.clienteNombrePublico }}</td>
+                    <td data-label="Estado">
+                      <span [class]="claseEstadoSolicitud(sol.estado)">
+                        {{ etiquetaEstadoSolicitud(sol.estado) }}
+                      </span>
+                    </td>
+                    <td data-label="Antigüedad">{{ sol.diasTranscurridos }} día(s)</td>
+                    <td data-label="Restante">{{ sol.diasRestantes }} día(s)</td>
+                    <td data-label="Regla RF-09">
+                      @if (sol.listaParaCaducar) {
+                        <span class="badge badge--inactivo">Lista para caducar</span>
+                      } @else if (sol.superoLimitePrioridad) {
+                        <span class="badge badge--suspendido">Pendiente prioridad reducida</span>
+                      } @else if (sol.diasRestantes <= 5) {
+                        <span class="badge badge--suspendido">Próxima a vencer</span>
+                      } @else {
+                        <span class="badge badge--activo">Vigente</span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </div>
+    }
+  </article>
+
+  <article class="card seccion">
+    <div class="card__header">
+      <div>
         <h2>Cuentas de administrador</h2>
         <p>
           Activa o desactiva cuentas y ajusta sus roles. Los permisos se derivan del rol asignado.
