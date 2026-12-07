@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -25,7 +26,6 @@ import { SuperadminService } from './superadmin.service';
 @ApiBearerAuth()
 @Controller('superadmin')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Rol.SUPERADMIN)
 export class SuperadminController {
   constructor(private readonly superadminService: SuperadminService) {}
 
@@ -48,12 +48,14 @@ export class SuperadminController {
   }
 
   @Get('admins')
+  @Roles(Rol.SUPERADMIN)
   @ApiOperation({ summary: 'Listar cuentas administrativas (CU-24)' })
   listarAdmins() {
     return this.superadminService.listarAdmins();
   }
 
   @Post('admins')
+  @Roles(Rol.SUPERADMIN)
   @ApiOperation({ summary: 'Crear nueva cuenta de administrador (CU-24)' })
   crearAdmin(@CurrentUser() actor: Usuario, @Body() dto: CreateAdminDto) {
     return this.superadminService.crearAdmin(actor, dto);
