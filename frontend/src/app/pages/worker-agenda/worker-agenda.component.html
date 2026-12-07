@@ -28,15 +28,53 @@
   </article>
 
   <article class="card worker-card">
-    <div class="card__header"><div><h2>Programar un servicio</h2><p>Ingresa el identificador de una solicitud activa para reservar un horario.</p></div></div>
+    <div class="card__header">
+      <div>
+        <h2>Programar un servicio</h2>
+        <p>Selecciona una cotización aceptada por el cliente para reservar fecha y horario.</p>
+      </div>
+    </div>
     <div class="card__body">
-      <form [formGroup]="formulario" (ngSubmit)="programar()" class="schedule-form">
-        <label> ID de solicitud (UUID) <input type="text" formControlName="idSolicitud" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" /></label>
-        <label>Fecha <input type="date" formControlName="fechaServicio" [min]="hoy" /></label>
-        <label>Hora de inicio <input type="time" formControlName="horaInicio" /></label>
-        <label>Hora de fin <input type="time" formControlName="horaFin" /></label>
-        <button class="btn btn--primary" type="submit" [disabled]="programando()">{{ programando() ? 'Programando…' : 'Programar servicio' }}</button>
-      </form>
+      @if (pendientesProgramar().length === 0) {
+        <p class="empty-state">No tienes cotizaciones aceptadas pendientes de programar en este momento.</p>
+      } @else {
+        <form [formGroup]="formulario" (ngSubmit)="programar()" class="schedule-form">
+          <label class="schedule-field schedule-field--wide">
+            <span>Cotización aceptada pendiente</span>
+            <select class="agenda-select" formControlName="idSolicitud">
+              <option value="">-- Selecciona una cotización aceptada --</option>
+              @for (item of pendientesProgramar(); track item.idCotizacion) {
+                <option [value]="item.idSolicitud">
+                  {{ item.referencia }} · {{ item.categoria }} ({{ item.zona }}) — {{ item.clienteNombre }} · Bs. {{ item.precioTotal }}
+                </option>
+              }
+            </select>
+          </label>
+          <label class="schedule-field">
+            <span>Fecha</span>
+            <input type="date" formControlName="fechaServicio" [min]="hoy" />
+          </label>
+          <label class="schedule-field">
+            <span>Hora de inicio</span>
+            <input type="time" formControlName="horaInicio" />
+          </label>
+          <label class="schedule-field">
+            <span>Hora de fin</span>
+            <input type="time" formControlName="horaFin" />
+          </label>
+          <button class="btn btn--primary schedule-submit" type="submit" [disabled]="programando()">
+            {{ programando() ? 'Programando…' : 'Programar servicio' }}
+          </button>
+        </form>
+      }
+
+      @if (error()) {
+        <div class="alert alert--error" role="alert" style="margin-top: 0.75rem;">{{ error() }}</div>
+      }
+      @if (exito()) {
+        <div class="alert alert--success" role="status" style="margin-top: 0.75rem;">{{ exito() }}</div>
+      }
+
       <p class="form-hint">El servidor comprobará que tu perfil esté aprobado, que la solicitud siga activa, que el horario esté dentro de tu disponibilidad y que no exista un cruce con otro servicio.</p>
     </div>
   </article>

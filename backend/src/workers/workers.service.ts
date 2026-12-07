@@ -21,6 +21,7 @@ import { ServicioProgramado } from '../entities/servicio-programado.entity';
 import { SolicitudServicio } from '../entities/solicitud-servicio.entity';
 import { GuardarDisponibilidadDto } from './dto/guardar-disponibilidad.dto';
 import { ProgramarServicioDto } from './dto/programar-servicio.dto';
+import { Usuario } from '../entities/usuario.entity';
 const RELACIONES_PERFIL = {
   usuario: true,
   servicios: { categoria: true },
@@ -385,7 +386,61 @@ async obtenerMiDisponibilidad(idUsuario: string) {
       order: { diaSemana: 'ASC' },
     });
 }
+async listarCotizacionesAceptadasPendientes(usuario: Usuario) {
+    const perfilRepo = this.dataSource.getRepository(PerfilTrabajador);
+    const cotizacionRepo = this.dataSource.getRepository(Cotizacion);
+    const servicioRepo = this.dataSource.getRepository(ServicioProgramado);
 
+    const perfil = await perfilRepo.findOne({
+      where: { usuario: { idUsuario: usuario.idUsuario } },
+    });
+    if (!perfil) {
+      return [];
+    }
+
+    const cotizaciones = await cotizacionRepo.find({
+      where: {
+        perfil: { idPerfil: perfil.idPerfil },
+        estado: 'ACEPTADA',
+      },
+      relations: {
+        solicitud: {
+          cliente: true,
+          categoria: true,
+          zona: true,
+        },
+      },
+      order: { fechaRespuesta: 'DESC', fechaEnvio: 'DESC' },
+    });
+
+    if (cotizaciones.length === 0) {
+      return [];
+    }
+
+    const idsCotizaciones = cotizaciones.map((c) => c.idCotizacion);
+    const yaProgramadas = await servicioRepo
+      .createQueryBuilder('sp')
+      .select('sp.id_cotizacion', 'idCotizacion')
+      .where('sp.id_cotizacion IN (:...ids)', { ids: idsCotizaciones })
+      .andWhere('sp.estado != :cancelado', { cancelado: 'CANCELADO' })
+      .getRawMany<{ idCotizacion: string }>();
+
+    const setProgramadas = new Set(yaProgramadas.map((r) => r.idCotizacion));
+
+    return cotizaciones
+      .filter((c) => !setProgramadas.has(c.idCotizacion))
+      .map((c) => ({
+        idCotizacion: c.idCotizacion,
+        idSolicitud: c.solicitud.idSolicitud,
+        referencia: `#${c.solicitud.idSolicitud.slice(0, 8).toUpperCase()}`,
+        descripcion: c.solicitud.descripcion,
+        categoria: c.solicitud.categoria?.nombre ?? 'Servicio',
+        zona: c.solicitud.zona?.nombre ?? 'Sin zona',
+        fechaPreferida: c.solicitud.fechaPreferida,
+        precioTotal: Number(c.precioTotal),
+        clienteNombre: `${c.solicitud.cliente.nombres} ${c.solicitud.cliente.apellidos}`,
+      }));
+  }
 async programarServicio(
   idUsuario: string,
   dto: ProgramarServicioDto,
@@ -577,6 +632,7 @@ if (
       solicitud,
       perfil,
       cotizacion: cotizacionAceptada,
+      precioAcordado: Number(cotizacionAceptada.precioTotal).toFixed(2),
       fechaServicio: dto.fechaServicio,
       horaInicio: dto.horaInicio,
       horaFin: dto.horaFin,
