@@ -166,6 +166,9 @@ export class PaymentsService {
   /**
    * Registrar pago final del servicio (saldo restante).
    */
+  /**
+   * Registrar pago final del servicio (saldo restante).
+   */
   async registrarPagoFinal(
     usuario: Usuario,
     idProgramacion: string,
@@ -174,8 +177,24 @@ export class PaymentsService {
     const sp = await this.obtenerServicioConRelaciones(idProgramacion);
     this.verificarClienteDelServicio(sp, usuario);
 
-    if (sp.estado === 'CANCELADO') {
-      throw new BadRequestException('No se puede registrar pago en un servicio cancelado');
+    if (sp.estado === 'CANCELADO' || sp.estado === 'COMPLETADO') {
+      throw new BadRequestException(
+        `No se puede registrar pago final en un servicio en estado ${sp.estado}`,
+      );
+    }
+
+    const anticipo = await this.pagoRepo.findOne({
+      where: { idProgramacion, tipo: 'ANTICIPO_25' },
+    });
+    if (!anticipo) {
+      throw new BadRequestException(
+        'Debes registrar y conciliar el anticipo del 25% antes de registrar el pago final',
+      );
+    }
+    if (anticipo.estado !== 'CONCILIADO') {
+      throw new BadRequestException(
+        `El anticipo del 25% debe estar CONCILIADO por ambas partes antes de registrar el pago final (estado actual: ${anticipo.estado})`,
+      );
     }
 
     const pagoFinalExistente = await this.pagoRepo.findOne({
@@ -183,6 +202,20 @@ export class PaymentsService {
     });
     if (pagoFinalExistente) {
       throw new BadRequestException('El pago final ya fue registrado para este servicio');
+    }
+
+    const precioAcordado = sp.cotizacion
+      ? Number(sp.cotizacion.precioTotal)
+      : Number(sp.precioAcordado);
+
+    if (precioAcordado > 0) {
+      const saldoEsperado = Number((precioAcordado - Number(anticipo.monto)).toFixed(2));
+      const montoIngresado = Number(dto.monto);
+      if (Math.abs(montoIngresado - saldoEsperado) >= 0.01) {
+        throw new BadRequestException(
+          `El monto del pago final debe cubrir exactamente el saldo pendiente (Bs. ${saldoEsperado.toFixed(2)})`,
+        );
+      }
     }
 
     const pago = this.pagoRepo.create({
@@ -313,6 +346,7 @@ export class PaymentsService {
         'La comisión del 5% solo se calcula sobre servicios completados',
       );
     }
+    await this.verificarConciliacionEconomicaCompleta(sp);
     return this.calcularComisionInterna(sp, usuario.idUsuario);
   }
 
@@ -413,6 +447,9 @@ export class PaymentsService {
       throw new BadRequestException(`El servicio ya está en estado ${sp.estado}`);
     }
 
+    // Regla CU-06 / RNF-06: No permitir cierre dual sin anticipo y pago final conciliados bilateralmente
+    await this.verificarConciliacionEconomicaCompleta(sp);
+
     sp.confirmadoPorCliente = true;
     sp.fechaConfirmacionCliente = new Date();
     sp.estado = 'COMPLETADO';
@@ -421,7 +458,7 @@ export class PaymentsService {
     sp.solicitud.estado = 'COMPLETADA';
     await this.solicitudRepo.save(sp.solicitud);
 
-    // Calcular comisión del 5% automáticamente si ya existe precio acordado
+    // Calcular comisión del 5% automáticamente tras verificar conciliación bilateral
     if (Number(sp.precioAcordado) > 0) {
       await this.calcularComisionInterna(sp, usuario.idUsuario);
     }
@@ -809,6 +846,46 @@ export class PaymentsService {
   private verificarClienteDelServicio(sp: ServicioProgramado, usuario: Usuario) {
     if (sp.solicitud.cliente.idUsuario !== usuario.idUsuario) {
       throw new ForbiddenException('Solo el cliente titular del servicio puede realizar esta acción');
+    }
+  }
+
+  private async verificarConciliacionEconomicaCompleta(sp: ServicioProgramado) {
+    const pagos = await this.pagoRepo.find({
+      where: { idProgramacion: sp.idProgramacion },
+    });
+
+    const anticipo = pagos.find((p) => p.tipo === 'ANTICIPO_25');
+    if (!anticipo || anticipo.estado !== 'CONCILIADO') {
+      throw new BadRequestException(
+        'No se puede cerrar el servicio ni liquidar comisión: el anticipo del 25% debe estar CONCILIADO por ambas partes.',
+      );
+    }
+
+    const pagoFinal = pagos.find((p) => p.tipo === 'PAGO_FINAL');
+    if (!pagoFinal) {
+      throw new BadRequestException(
+        'No se puede cerrar el servicio ni liquidar comisión: falta registrar el pago final.',
+      );
+    }
+    if (pagoFinal.estado !== 'CONCILIADO') {
+      throw new BadRequestException(
+        `No se puede cerrar el servicio ni liquidar comisión: el pago final está en estado ${pagoFinal.estado} y debe estar CONCILIADO.`,
+      );
+    }
+
+    const precioEsperado = sp.cotizacion
+      ? Number(sp.cotizacion.precioTotal)
+      : Number(sp.precioAcordado);
+
+    if (precioEsperado > 0) {
+      const totalConciliado = Number(
+        (Number(anticipo.monto) + Number(pagoFinal.monto)).toFixed(2),
+      );
+      if (Math.abs(totalConciliado - precioEsperado) >= 0.01) {
+        throw new BadRequestException(
+          `Inconsistencia económica: los pagos conciliados (Bs. ${totalConciliado.toFixed(2)}) no cubren el precio acordado (Bs. ${precioEsperado.toFixed(2)}).`,
+        );
+      }
     }
   }
 
