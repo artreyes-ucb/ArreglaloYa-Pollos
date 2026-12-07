@@ -131,4 +131,12 @@ export class PaymentsService {
       `${this.baseUrl}/workers/${idTrabajador}/reputation`,
     );
   }
+
+  listarReclamos(): Observable<ReclamoItem[]> {
+    return this.http.get<ReclamoItem[]>(`${this.baseUrl}/reclamos`);
+  }
+
+  listarReembolsosAdmin(): Observable<ReembolsoItem[]> {
+    return this.http.get<ReembolsoItem[]>(`${this.baseUrl}/reembolsos`);
+  }
 }

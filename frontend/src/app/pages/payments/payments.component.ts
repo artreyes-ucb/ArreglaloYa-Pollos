@@ -7,6 +7,13 @@ import { NotificationsService } from '../../core/services/notifications.service'
 import { PaymentsService } from '../../core/services/payments.service';
 import { mensajeDeError } from '../../core/utils/http-error.util';
 
+type FiltroServicio =
+  | 'TODOS'
+  | 'CON_RECLAMOS_ABIERTOS'
+  | 'CON_REEMBOLSOS_PENDIENTES'
+  | 'PAGOS_DISCREPANTES'
+  | 'PENDIENTES_CIERRE';
+
 type ModalTipo =
   | null
   | 'anticipo'
@@ -46,6 +53,50 @@ export class PaymentsComponent implements OnInit {
 
   protected readonly reputacionSeleccionada = signal<ReputacionTrabajador | null>(null);
   protected readonly reputacionTrabajadorNombre = signal('');
+  protected readonly filtroActivo = signal<FiltroServicio>('TODOS');
+  protected readonly filtroEstadoReclamoAdmin = signal<string>('TODOS');
+  protected readonly reclamosAdmin = signal<ReclamoItem[]>([]);
+  protected readonly reembolsosAdmin = signal<ReembolsoItem[]>([]);
+
+  protected readonly contadores = computed(() => {
+    const lista = this.servicios();
+    return {
+      total: lista.length,
+      reclamosAbiertos: lista.filter((s) =>
+        s.reclamos.some((r) => r.estado === 'ABIERTO' || r.estado === 'EN_REVISION'),
+      ).length,
+      reembolsosPendientes: lista.filter((s) => s.reembolso?.estado === 'PENDIENTE').length,
+      discrepantes: lista.filter((s) => s.pagos.some((p) => p.estado === 'DISCREPANTE')).length,
+      pendientesCierre: lista.filter(
+        (s) => s.estado === 'PROGRAMADO' || s.estado === 'EN_PROCESO',
+      ).length,
+    };
+  });
+
+  protected readonly serviciosFiltrados = computed(() => {
+    const filtro = this.filtroActivo();
+    const lista = this.servicios();
+    switch (filtro) {
+      case 'CON_RECLAMOS_ABIERTOS':
+        return lista.filter((s) =>
+          s.reclamos.some((r) => r.estado === 'ABIERTO' || r.estado === 'EN_REVISION'),
+        );
+      case 'CON_REEMBOLSOS_PENDIENTES':
+        return lista.filter((s) => s.reembolso?.estado === 'PENDIENTE');
+      case 'PAGOS_DISCREPANTES':
+        return lista.filter((s) => s.pagos.some((p) => p.estado === 'DISCREPANTE'));
+      case 'PENDIENTES_CIERRE':
+        return lista.filter((s) => s.estado === 'PROGRAMADO' || s.estado === 'EN_PROCESO');
+      default:
+        return lista;
+    }
+  });
+
+  protected readonly reclamosAdminFiltrados = computed(() => {
+    const estado = this.filtroEstadoReclamoAdmin();
+    const lista = this.reclamosAdmin();
+    return estado === 'TODOS' ? lista : lista.filter((r) => r.estado === estado);
+  });
   protected readonly miReputacion = signal<ReputacionTrabajador | null>(null);
   protected readonly rolActivo = computed(() => this.auth.usuario()?.rolActivo ?? 'CLIENTE');
   protected readonly esAdmin = computed(
@@ -104,6 +155,19 @@ export class PaymentsComponent implements OnInit {
         this.servicios.set(lista);
         this.cargando.set(false);
         const user = this.auth.usuario();
+        if (this.esAdmin()) {
+          this.paymentsService.listarReclamos().subscribe({
+            next: (recs) => this.reclamosAdmin.set(recs),
+            error: () => this.reclamosAdmin.set([]),
+          });
+          this.paymentsService.listarReembolsosAdmin().subscribe({
+            next: (reembs) => this.reembolsosAdmin.set(reembs),
+            error: () => this.reembolsosAdmin.set([]),
+          });
+        } else {
+          this.reclamosAdmin.set([]);
+          this.reembolsosAdmin.set([]);
+        }
         if (user && this.rolActivo() === 'TRABAJADOR') {
           this.paymentsService.obtenerReputacionTrabajador(user.id).subscribe({
             next: (rep) => this.miReputacion.set(rep),
