@@ -29,13 +29,13 @@ export class NotificationsController {
 
   @Get()
   @ApiOperation({
-    summary: 'Listar notificaciones internas del usuario autenticado (HU-F21)',
+    summary: 'Listar notificaciones internas del usuario autenticado (HU-F21 y CU-25)',
     description:
-      'Devuelve el historial de avisos relevantes vinculados a solicitudes y servicios del usuario autenticado.',
+      'Devuelve el historial de avisos vinculados a solicitudes, cotizaciones, visitas, servicios, pagos y reclamos con filtros opcionales.',
   })
   @ApiResponse({
     status: 200,
-    description: 'Lista de notificaciones y contador de no leídas',
+    description: 'Lista de notificaciones y contadores',
   })
   listarMisNotificaciones(
     @CurrentUser() usuario: Usuario,
@@ -43,7 +43,7 @@ export class NotificationsController {
   ) {
     return this.notificationsService.listarMisNotificaciones(
       usuario.idUsuario,
-      query.soloNoLeidas ?? false,
+      query,
     );
   }
 
@@ -77,5 +77,19 @@ export class NotificationsController {
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
     return this.notificationsService.marcarComoLeida(usuario.idUsuario, id);
+  }
+
+  @Patch(':id/unread')
+  @ApiOperation({
+    summary: 'Marcar una notificación específica como no leída',
+  })
+  @ApiParam({ name: 'id', description: 'UUID de la notificación' })
+  @ApiResponse({ status: 200, description: 'Notificación marcada como no leída' })
+  @ApiResponse({ status: 404, description: 'Notificación no encontrada' })
+  marcarComoNoLeida(
+    @CurrentUser() usuario: Usuario,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.notificationsService.marcarComoNoLeida(usuario.idUsuario, id);
   }
 }
