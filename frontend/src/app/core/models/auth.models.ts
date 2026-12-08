@@ -91,7 +91,7 @@ export interface ActorAuditoria {
 export type TipoSancion = 'AMONESTACION' | 'SUSPENSION_TEMPORAL' | 'SUSPENSION_DEFINITIVA';
 
 export interface CrearSancionPayload {
-  idUsuarioAfectado: string;
+  correo: string;
   tipo: TipoSancion;
   motivo: string;
   fechaFin?: string;

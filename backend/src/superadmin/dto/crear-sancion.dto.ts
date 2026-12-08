@@ -7,8 +7,9 @@ export enum TipoSancion {
 }
 
 export class CrearSancionDto {
-  @IsUUID()
-  idUsuarioAfectado: string;
+  @IsString()
+  @MaxLength(150)
+  correo: string;
 
   @IsEnum(TipoSancion)
   tipo: TipoSancion;

@@ -85,7 +85,7 @@ export class SuperadminComponent implements OnInit, OnDestroy {
 
   private readonly formateadorFecha = new Intl.DateTimeFormat('es-BO', {
     day: '2-digit',
-    month: 'short',
+    month: '2-digit',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
@@ -113,7 +113,7 @@ export class SuperadminComponent implements OnInit, OnDestroy {
   );
 
   protected readonly formSancion = this.fb.nonNullable.group({
-    idUsuarioAfectado: ['', Validators.required],
+    idUsuarioAfectado: ['', [Validators.required, Validators.email, Validators.maxLength(150)]],
     tipo: ['AMONESTACION' as TipoSancion, Validators.required],
     motivo: ['', [Validators.required, Validators.maxLength(2000)]],
     fechaFin: [''],
@@ -376,7 +376,7 @@ export class SuperadminComponent implements OnInit, OnDestroy {
       return;
     }
     this.procesandoSancion.set(true);
-    this.superadminService.crearSancion({ idUsuarioAfectado, tipo, motivo, ...(fechaFin ? { fechaFin: new Date(`${fechaFin}T23:59:59`).toISOString() } : {}) }).subscribe({
+    this.superadminService.crearSancion({ correo: idUsuarioAfectado, tipo, motivo, ...(fechaFin ? { fechaFin: new Date(`${fechaFin}T23:59:59`).toISOString() } : {}) }).subscribe({
       next: () => { this.procesandoSancion.set(false); this.formSancion.reset({ idUsuarioAfectado: '', tipo: 'AMONESTACION', motivo: '', fechaFin: '' }); this.cargarSanciones(); this.cargarAuditoria(true); this.exito.set('Sanción registrada.'); },
       error: (error: unknown) => { this.procesandoSancion.set(false); this.errorSanciones.set(mensajeDeError(error, 'No se pudo registrar la sanción.')); },
     });

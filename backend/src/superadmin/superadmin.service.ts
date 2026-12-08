@@ -19,6 +19,7 @@ import { RegistroAuditoria } from '../entities/registro-auditoria.entity';
 import { Reclamo } from '../entities/reclamo.entity';
 import { SolicitudServicio } from '../entities/solicitud-servicio.entity';
 import { Usuario } from '../entities/usuario.entity';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CrearSancionDto, TipoSancion } from './dto/crear-sancion.dto';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import { UpdateAdminDto } from './dto/update-admin.dto';
@@ -60,6 +61,7 @@ export class SuperadminService {
     @InjectRepository(Reclamo)
     private readonly reclamoRepository: Repository<Reclamo>,
     private readonly auditService: AuditService,
+    private readonly notificationsService: NotificationsService,
     private readonly configService: ConfigService,
   ) {}
 
@@ -228,9 +230,9 @@ export class SuperadminService {
 
   async crearSancion(actor: Usuario, dto: CrearSancionDto) {
     const afectado = await this.usuarioRepository.findOne({
-      where: { idUsuario: dto.idUsuarioAfectado },
+      where: { correo: dto.correo.toLowerCase().trim() },
     });
-    if (!afectado) throw new NotFoundException('Usuario afectado no encontrado');
+    if (!afectado) throw new NotFoundException('Usuario no encontrado con ese correo');
     if (afectado.roles.includes(Rol.SUPERADMIN)) {
       throw new BadRequestException('No se puede sancionar a un SUPERADMIN');
     }
@@ -263,6 +265,16 @@ export class SuperadminService {
       motivo: dto.motivo.trim(),
       fechaFin: fechaFin?.toISOString() ?? null,
     });
+    if (dto.tipo === TipoSancion.AMONESTACION) {
+      await this.notificationsService.crearNotificacion({
+        idUsuario: afectado.idUsuario,
+        tipo: 'AMONESTACION',
+        titulo: 'Has recibido una amonestación',
+        mensaje: dto.motivo.trim(),
+        entidadRelacionada: 'sanciones_usuarios',
+        idEntidadRelacionada: afectado.idUsuario,
+      });
+    }
     return { message: 'Sanción registrada correctamente' };
   }
 

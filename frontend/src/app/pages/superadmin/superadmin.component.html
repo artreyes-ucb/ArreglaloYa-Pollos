@@ -455,8 +455,8 @@
       @if (errorSanciones()) { <div class="alert alert--error" role="alert">{{ errorSanciones() }}</div> }
       <form [formGroup]="formSancion" (ngSubmit)="crearSancion()" class="filtros-grid">
         <div class="field">
-          <label for="sancion-usuario">ID del usuario afectado</label>
-          <input id="sancion-usuario" formControlName="idUsuarioAfectado" placeholder="UUID del usuario" />
+          <label for="sancion-usuario">Correo del usuario afectado</label>
+          <input id="sancion-usuario" formControlName="idUsuarioAfectado" placeholder="ejemplo@dominio.com" />
         </div>
         <div class="field">
           <label for="sancion-tipo">Tipo</label>
@@ -471,7 +471,7 @@
         @if (formSancion.controls.tipo.value === 'SUSPENSION_TEMPORAL') {
           <div class="field">
             <label for="sancion-fecha-fin">Fecha de fin</label>
-            <input id="sancion-fecha-fin" type="date" formControlName="fechaFin" />
+            <input id="sancion-fecha-fin" type="date" lang="es-BO" formControlName="fechaFin" />
           </div>
         }
         <button class="btn btn--primary" type="submit" [disabled]="procesandoSancion()">
@@ -500,11 +500,11 @@
       <div class="filtros-grid">
         <div class="field">
           <label for="reporte-desde">Desde</label>
-          <input id="reporte-desde" type="date" [value]="fechaDesdeReporte()" (input)="fechaDesdeReporte.set($any($event.target).value)" />
+          <input id="reporte-desde" type="date" lang="es-BO" [value]="fechaDesdeReporte()" (input)="fechaDesdeReporte.set($any($event.target).value)" />
         </div>
         <div class="field">
           <label for="reporte-hasta">Hasta</label>
-          <input id="reporte-hasta" type="date" [value]="fechaHastaReporte()" (input)="fechaHastaReporte.set($any($event.target).value)" />
+          <input id="reporte-hasta" type="date" lang="es-BO" [value]="fechaHastaReporte()" (input)="fechaHastaReporte.set($any($event.target).value)" />
         </div>
         <button class="btn btn--secondary" type="button" (click)="cargarReportes()">Filtrar</button>
       </div>
