@@ -10,19 +10,21 @@ import { WorkersController } from './workers.controller';
 import { DisponibilidadTrabajador } from '../entities/disponibilidad-trabajador.entity';
 import { ServicioProgramado } from '../entities/servicio-programado.entity';
 import { WorkersService } from './workers.service';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([
       PerfilTrabajador,
       ServicioTrabajador,
-DisponibilidadTrabajador,
-ServicioProgramado,
+      DisponibilidadTrabajador,
+      ServicioProgramado,
       CategoriaServicio,
       Zona,
     ]),
     AuditModule,
     AuthModule,
+    NotificationsModule,
   ],
   controllers: [WorkersController],
   providers: [WorkersService],

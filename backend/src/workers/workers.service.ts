@@ -21,6 +21,8 @@ import { ServicioProgramado } from '../entities/servicio-programado.entity';
 import { SolicitudServicio } from '../entities/solicitud-servicio.entity';
 import { GuardarDisponibilidadDto } from './dto/guardar-disponibilidad.dto';
 import { ProgramarServicioDto } from './dto/programar-servicio.dto';
+import { NotificationsService } from '../notifications/notifications.service';
+
 const RELACIONES_PERFIL = {
   usuario: true,
   servicios: { categoria: true },
@@ -32,6 +34,7 @@ export class WorkersService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly auditService: AuditService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   async obtenerMiPerfil(idUsuario: string) {
@@ -314,6 +317,23 @@ export class WorkersService {
         observacion: dto.observacion?.trim() || null,
       },
     );
+    const aprobado = dto.estado === 'APROBADO';
+    const observacion = dto.observacion?.trim();
+
+    await this.notificationsService.crearNotificacion({
+      idUsuario: perfil.usuario.idUsuario,
+      tipo: `PERFIL_TRABAJADOR_${dto.estado}`,
+      titulo: aprobado
+        ? 'Perfil profesional aprobado'
+        : 'Perfil profesional rechazado',
+      mensaje: aprobado
+        ? `Tu perfil profesional ha sido aprobado.${
+            observacion ? ` Observación: ${observacion}` : ''
+          }`
+        : `Tu perfil profesional ha sido rechazado. Motivo: ${observacion}`,
+      entidadRelacionada: 'perfiles_trabajador',
+      idEntidadRelacionada: perfil.idPerfil,
+    });
 
     return {
       mensaje: `Perfil de trabajador ${dto.estado.toLowerCase()} correctamente`,
