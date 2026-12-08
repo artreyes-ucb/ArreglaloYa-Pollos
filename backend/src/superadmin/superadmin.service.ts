@@ -16,7 +16,11 @@ import {
   UsuarioResponse,
 } from '../common/utils/usuario-response.util';
 import { RegistroAuditoria } from '../entities/registro-auditoria.entity';
+import { Reclamo } from '../entities/reclamo.entity';
+import { SolicitudServicio } from '../entities/solicitud-servicio.entity';
 import { Usuario } from '../entities/usuario.entity';
+import { NotificationsService } from '../notifications/notifications.service';
+import { CrearSancionDto, TipoSancion } from './dto/crear-sancion.dto';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import { UpdateAdminDto } from './dto/update-admin.dto';
 
@@ -52,7 +56,12 @@ export class SuperadminService {
   constructor(
     @InjectRepository(Usuario)
     private readonly usuarioRepository: Repository<Usuario>,
+    @InjectRepository(SolicitudServicio)
+    private readonly solicitudRepository: Repository<SolicitudServicio>,
+    @InjectRepository(Reclamo)
+    private readonly reclamoRepository: Repository<Reclamo>,
     private readonly auditService: AuditService,
+    private readonly notificationsService: NotificationsService,
     private readonly configService: ConfigService,
   ) {}
 
@@ -204,6 +213,113 @@ export class SuperadminService {
     );
 
     return toUsuarioResponse({ ...objetivo, ...cambios });
+  }
+
+  async listarSanciones() {
+    return this.usuarioRepository.manager.query(
+      `SELECT s.id_sancion AS "idSancion", s.id_usuario_afectado AS "idUsuarioAfectado",
+        u.nombres, u.apellidos, u.correo, s.tipo, s.motivo,
+        s.fecha_inicio AS "fechaInicio", s.fecha_fin AS "fechaFin", s.estado,
+        a.nombres AS "adminNombres", a.apellidos AS "adminApellidos"
+       FROM sanciones_usuarios s
+       JOIN usuarios u ON u.id_usuario = s.id_usuario_afectado
+       JOIN usuarios a ON a.id_usuario = s.id_admin_responsable
+       ORDER BY s.fecha_inicio DESC`,
+    );
+  }
+
+  async crearSancion(actor: Usuario, dto: CrearSancionDto) {
+    const afectado = await this.usuarioRepository.findOne({
+      where: { correo: dto.correo.toLowerCase().trim() },
+    });
+    if (!afectado) throw new NotFoundException('Usuario no encontrado con ese correo');
+    if (afectado.roles.includes(Rol.SUPERADMIN)) {
+      throw new BadRequestException('No se puede sancionar a un SUPERADMIN');
+    }
+    if (dto.tipo === TipoSancion.SUSPENSION_TEMPORAL && !dto.fechaFin) {
+      throw new BadRequestException('La suspensión temporal requiere fechaFin');
+    }
+
+    const fechaFin = dto.tipo === TipoSancion.SUSPENSION_TEMPORAL ? new Date(dto.fechaFin!) : null;
+    if (fechaFin && fechaFin <= new Date()) {
+      throw new BadRequestException('fechaFin debe ser futura');
+    }
+
+    await this.usuarioRepository.manager.transaction(async (manager) => {
+      await manager.query(
+        `INSERT INTO sanciones_usuarios
+          (id_usuario_afectado, id_admin_responsable, tipo, motivo, fecha_fin)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [afectado.idUsuario, actor.idUsuario, dto.tipo, dto.motivo.trim(), fechaFin],
+      );
+      if (dto.tipo !== TipoSancion.AMONESTACION) {
+        await manager.update(Usuario, { idUsuario: afectado.idUsuario }, {
+          estado: EstadoUsuario.SUSPENDIDO,
+          rolActivo: afectado.roles.includes(Rol.CLIENTE) ? Rol.CLIENTE : afectado.roles[0],
+        });
+      }
+    });
+
+    await this.auditService.registrarEvento(actor.idUsuario, 'CREAR_SANCION', 'sanciones_usuarios', afectado.idUsuario, {
+      tipo: dto.tipo,
+      motivo: dto.motivo.trim(),
+      fechaFin: fechaFin?.toISOString() ?? null,
+    });
+    if (dto.tipo === TipoSancion.AMONESTACION) {
+      await this.notificationsService.crearNotificacion({
+        idUsuario: afectado.idUsuario,
+        tipo: 'AMONESTACION',
+        titulo: 'Has recibido una amonestación',
+        mensaje: dto.motivo.trim(),
+        entidadRelacionada: 'sanciones_usuarios',
+        idEntidadRelacionada: afectado.idUsuario,
+      });
+    }
+    return { message: 'Sanción registrada correctamente' };
+  }
+
+  async obtenerReportes(desde?: string, hasta?: string) {
+    const fechaDesde = desde ? new Date(`${desde}T00:00:00.000Z`) : null;
+    const fechaHasta = hasta ? new Date(`${hasta}T23:59:59.999Z`) : null;
+    if (
+      (desde && Number.isNaN(fechaDesde!.getTime())) ||
+      (hasta && Number.isNaN(fechaHasta!.getTime())) ||
+      (fechaDesde && fechaHasta && fechaDesde > fechaHasta)
+    ) {
+      throw new BadRequestException('Rango de fechas inválido');
+    }
+
+    const desdeSql = fechaDesde;
+    const hastaSql = fechaHasta;
+    const [solicitudes, servicios, trabajadores, reclamos, ingresos] = await Promise.all([
+      this.usuarioRepository.manager.query(
+        `SELECT estado, COUNT(*) AS cantidad FROM solicitudes_servicio
+         WHERE ($1::timestamp IS NULL OR fecha_publicacion >= $1)
+           AND ($2::timestamp IS NULL OR fecha_publicacion <= $2)
+         GROUP BY estado`, [desdeSql, hastaSql]),
+      this.usuarioRepository.manager.query(
+        `SELECT COUNT(*) FILTER (WHERE estado = $3) AS completados,
+                COUNT(*) FILTER (WHERE estado = $4) AS cancelados
+         FROM servicios_programados WHERE ($1::timestamp IS NULL OR fecha_creacion >= $1)
+           AND ($2::timestamp IS NULL OR fecha_creacion <= $2)`, [desdeSql, hastaSql, 'COMPLETADO', 'CANCELADO']),
+      this.usuarioRepository.manager.query(
+        `SELECT CASE WHEN u.estado = $3 THEN $4 ELSE p.estado_validacion END AS estado,
+                COUNT(*) AS cantidad
+         FROM perfiles_trabajador p JOIN usuarios u ON u.id_usuario = p.id_usuario
+         WHERE ($1::timestamp IS NULL OR COALESCE(p.fecha_validacion, u.fecha_registro) >= $1)
+           AND ($2::timestamp IS NULL OR COALESCE(p.fecha_validacion, u.fecha_registro) <= $2)
+         GROUP BY CASE WHEN u.estado = $3 THEN $4 ELSE p.estado_validacion END`, [desdeSql, hastaSql, EstadoUsuario.SUSPENDIDO, EstadoUsuario.SUSPENDIDO]),
+      this.usuarioRepository.manager.query(
+        `SELECT estado, COUNT(*) AS cantidad FROM reclamos
+         WHERE ($1::timestamp IS NULL OR fecha_reclamo >= $1)
+           AND ($2::timestamp IS NULL OR fecha_reclamo <= $2)
+         GROUP BY estado`, [desdeSql, hastaSql]),
+      this.usuarioRepository.manager.query(
+        `SELECT COALESCE(SUM(monto_comision), 0) AS ingresos
+         FROM comisiones WHERE ($1::timestamp IS NULL OR fecha_registro >= $1)
+           AND ($2::timestamp IS NULL OR fecha_registro <= $2)`, [desdeSql, hastaSql]),
+    ]);
+    return { solicitudes, servicios: servicios[0], trabajadores, reclamos, ingresos: ingresos[0]?.ingresos ?? 0 };
   }
 
   async listarAuditoria(): Promise<AuditoriaResponse[]> {

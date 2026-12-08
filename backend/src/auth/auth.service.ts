@@ -160,9 +160,11 @@ export class AuthService {
     const codigo = this.generarCodigoNumerico();
     const expira = new Date(Date.now() + CODIGO_VIGENCIA_MINUTOS * 60 * 1000);
 
+    const resetToken = await bcrypt.hash(codigo, 10);
+
     await this.usuarioRepository.update(
       { idUsuario: usuario.idUsuario },
-      { resetToken: codigo, resetTokenExpira: expira },
+      { resetToken, resetTokenExpira: expira },
     );
 
     await this.auditService.registrarEvento(
@@ -176,11 +178,20 @@ export class AuthService {
       },
     );
 
-    return {
+    const respuesta: {
+      message: string;
+      codigo?: string;
+      expiraEnMinutos: number;
+    } = {
       message: 'Código de recuperación generado. Es válido por 15 minutos.',
-      codigo,
       expiraEnMinutos: CODIGO_VIGENCIA_MINUTOS,
     };
+
+    if (this.configService.get('NODE_ENV') !== 'production') {
+      respuesta.codigo = codigo;
+    }
+
+    return respuesta;
   }
 
   async resetPassword(dto: ResetPasswordDto): Promise<{ message: string }> {
@@ -198,7 +209,7 @@ export class AuthService {
       );
     }
 
-    const codigoValido = usuario.resetToken === dto.codigo;
+    const codigoValido = await bcrypt.compare(dto.codigo, usuario.resetToken);
     const vigente = usuario.resetTokenExpira.getTime() > Date.now();
 
     if (!codigoValido || !vigente) {
