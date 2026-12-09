@@ -16,7 +16,7 @@
   @if (mensaje()) {
     <div class="alert alert--success" role="status">{{ mensaje() }}</div>
   }
-  @if (error()) {
+  @if (error() && !modalActivo()) {
     <div class="alert alert--error" role="alert">{{ error() }}</div>
   }
 
@@ -100,23 +100,24 @@
     <article class="card" style="margin-bottom: 1rem;">
       <div class="card__body stack">
         <div class="service-card__header">
-          <strong>Bandeja de Gestión Administrativa (Reclamos y Reembolsos)</strong>
-          <select
-            style="max-width: 220px;"
-            [value]="filtroEstadoReclamoAdmin()"
-            (change)="filtroEstadoReclamoAdmin.set($any($event.target).value)"
-          >
-            <option value="TODOS">Reclamos: Todos ({{ reclamosAdmin().length }})</option>
-            <option value="ABIERTO">Abiertos</option>
-            <option value="EN_REVISION">En revisión</option>
-            <option value="RESUELTO">Resueltos</option>
-            <option value="RECHAZADO">Rechazados</option>
-            <option value="CERRADO">Cerrados</option>
-          </select>
+          <strong>Gestión Administrativa de Reclamos ({{ reclamosAdmin().length }})</strong>
+          <div class="field" style="margin: 0; min-width: 220px;">
+            <select
+              [value]="filtroEstadoReclamoAdmin()"
+              (change)="filtroEstadoReclamoAdmin.set($any($event.target).value)"
+            >
+              <option value="TODOS">Todos los reclamos ({{ reclamosAdmin().length }})</option>
+              <option value="ABIERTO">Abiertos</option>
+              <option value="EN_REVISION">En revisión</option>
+              <option value="RESUELTO">Resueltos</option>
+              <option value="RECHAZADO">Rechazados</option>
+              <option value="CERRADO">Cerrados</option>
+            </select>
+          </div>
         </div>
 
-        @if (reclamosAdminFiltrados().length === 0 && reembolsosAdmin().length === 0) {
-          <p class="text-muted">No hay reclamos ni solicitudes de reembolso para el filtro seleccionado.</p>
+        @if (reclamosAdminFiltrados().length === 0) {
+          <p class="text-muted">No hay reclamos para el estado seleccionado.</p>
         }
 
         @for (rec of reclamosAdminFiltrados(); track rec.idReclamo) {
@@ -128,7 +129,7 @@
                 <div class="field__hint"><strong>Resolución:</strong> {{ rec.resolucion }}</div>
               }
             </div>
-            @if (rec.estado !== 'CERRADO') {
+            @if (rec.estado === 'ABIERTO' || rec.estado === 'EN_REVISION') {
               <button class="btn btn--secondary btn--sm" type="button" (click)="abrirResolverReclamo(rec)">
                 Resolver reclamo
               </button>
@@ -136,7 +137,29 @@
           </div>
         }
 
-        @for (reemb of reembolsosAdmin(); track reemb.idReembolso) {
+        <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 0.25rem 0;" />
+
+        <div class="service-card__header">
+          <strong>Gestión Administrativa de Reembolsos ({{ reembolsosAdmin().length }})</strong>
+          <div class="field" style="margin: 0; min-width: 220px;">
+            <select
+              [value]="filtroEstadoReembolsoAdmin()"
+              (change)="filtroEstadoReembolsoAdmin.set($any($event.target).value)"
+            >
+              <option value="TODOS">Todos los reembolsos ({{ reembolsosAdmin().length }})</option>
+              <option value="PENDIENTE">Pendientes</option>
+              <option value="APROBADO">Aprobados</option>
+              <option value="COMPLETADO">Completados</option>
+              <option value="RECHAZADO">Rechazados</option>
+            </select>
+          </div>
+        </div>
+
+        @if (reembolsosAdminFiltrados().length === 0) {
+          <p class="text-muted">No hay solicitudes de reembolso para el estado seleccionado.</p>
+        }
+
+        @for (reemb of reembolsosAdminFiltrados(); track reemb.idReembolso) {
           <div class="sub-box sub-box--warn pago-row">
             <div>
               <span class="badge">{{ reemb.estado }}</span>
@@ -229,9 +252,18 @@
                       Trabajador: {{ p.confirmadoTrabajador ? 'Confirmó Bs. ' + p.montoReportadoTrabajador : 'Pendiente' }}
                     </div>
                   </div>
-                  @if ((rolActivo() === 'CLIENTE' && !p.confirmadoCliente) || (rolActivo() === 'TRABAJADOR' && !p.confirmadoTrabajador)) {
+                  @if (
+                    p.estado !== 'CONCILIADO' &&
+                    ((rolActivo() === 'CLIENTE' && (!p.confirmadoCliente || p.estado === 'DISCREPANTE')) ||
+                      (rolActivo() === 'TRABAJADOR' && (!p.confirmadoTrabajador || p.estado === 'DISCREPANTE')))
+                  ) {
                     <button class="btn btn--primary btn--sm" type="button" (click)="abrirModal('confirmarPago', sp, p)">
-                      Confirmar pago
+                      {{ p.estado === 'DISCREPANTE' ? 'Re-confirmar monto' : 'Confirmar pago' }}
+                    </button>
+                  }
+                  @if (esAdmin() && p.estado === 'DISCREPANTE') {
+                    <button class="btn btn--secondary btn--sm" type="button" (click)="abrirModal('resolverDiscrepancia', sp, p)">
+                      Conciliar discrepancia
                     </button>
                   }
                 </div>
@@ -284,7 +316,7 @@
                       <div class="field__hint"><strong>Resolución:</strong> {{ rec.resolucion }}</div>
                     }
                   </div>
-                  @if (esAdmin() && rec.estado !== 'CERRADO') {
+                  @if (esAdmin() && (rec.estado === 'ABIERTO' || rec.estado === 'EN_REVISION')) {
                     <button class="btn btn--secondary btn--sm" type="button" (click)="abrirResolverReclamo(rec)">
                       Resolver
                     </button>
@@ -363,6 +395,7 @@
             @case ('anticipo') { Registrar anticipo del 25 % }
             @case ('pagoFinal') { Registrar pago final }
             @case ('confirmarPago') { Confirmar pago bilateral }
+            @case ('resolverDiscrepancia') { Conciliar discrepancia de pago (Admin) }
             @case ('cancelar') { Cancelar servicio contratado }
             @case ('reembolso') { Solicitar reembolso de anticipo }
             @case ('evaluar') { Calificar trabajador (1–5) }
@@ -376,6 +409,10 @@
       </div>
 
       <div class="modal__body">
+        @if (error()) {
+          <div class="alert alert--error" role="alert" style="margin-bottom: 0.75rem;">{{ error() }}</div>
+        }
+
         @if (modalActivo() === 'anticipo') {
           <form [formGroup]="formAnticipo" (ngSubmit)="enviarAnticipo()" class="stack">
             <div class="field">
@@ -412,12 +449,20 @@
           </form>
         }
 
-        @if (modalActivo() === 'confirmarPago') {
+        @if (modalActivo() === 'confirmarPago' || modalActivo() === 'resolverDiscrepancia') {
           <form [formGroup]="formConfirmarPago" (ngSubmit)="enviarConfirmacionPago()" class="stack">
             <div class="field">
-              <label>Monto que confirmas haber pagado / recibido (Bs.)</label>
+              <label>
+                {{ modalActivo() === 'resolverDiscrepancia'
+                  ? 'Monto verificado por administración (Bs.)'
+                  : 'Monto que confirmas haber pagado / recibido (Bs.)' }}
+              </label>
               <input type="number" step="0.01" formControlName="montoReportado" />
-              <span class="field__hint">Si coincide con la otra parte, el estado pasará a CONCILIADO; si difiere, a DISCREPANTE.</span>
+              <span class="field__hint">
+                {{ modalActivo() === 'resolverDiscrepancia'
+                  ? 'Al guardar, el pago pasará directamente a CONCILIADO con este monto oficial.'
+                  : 'Si coincide con la otra parte, el estado pasará a CONCILIADO; si difiere, a DISCREPANTE.' }}
+              </span>
             </div>
             <div class="field">
               <label>Referencia (opcional)</label>
@@ -432,6 +477,7 @@
             <div class="field">
               <label>Motivo *</label>
               <textarea rows="3" formControlName="motivo" placeholder="Describe el motivo..."></textarea>
+              <span class="field__hint">Mínimo 5 caracteres ({{ formMotivo.controls.motivo.value.trim().length }}/5).</span>
             </div>
             <button class="btn btn--danger" type="submit" [disabled]="procesando()">Confirmar</button>
           </form>
@@ -462,6 +508,7 @@
             <div class="field">
               <label>Descripción del problema *</label>
               <textarea rows="4" formControlName="descripcion" placeholder="Explica el inconveniente con el servicio..."></textarea>
+              <span class="field__hint">Mínimo 10 caracteres ({{ formReclamo.controls.descripcion.value.trim().length }}/10).</span>
             </div>
             <div class="field">
               <label>URL de evidencia / fotografía (opcional)</label>
@@ -485,6 +532,7 @@
             <div class="field">
               <label>Resolución administrativa *</label>
               <textarea rows="3" formControlName="resolucion"></textarea>
+              <span class="field__hint">Mínimo 5 caracteres ({{ formResolverReclamo.controls.resolucion.value.trim().length }}/5).</span>
             </div>
             <button class="btn btn--primary" type="submit" [disabled]="procesando()">Guardar resolución</button>
           </form>

@@ -75,6 +75,17 @@ export class PaymentsController {
     return this.paymentsService.confirmarPagoBilateral(usuario, idPago, dto);
   }
 
+  @Patch(':idPago/resolve-discrepancy')
+  @Roles(Rol.ADMIN, Rol.SUPERADMIN)
+  @ApiOperation({ summary: 'Administrador resuelve discrepancia de pago bilateral (CU-18 / Sección 11.5.1)' })
+  resolverDiscrepanciaPago(
+    @CurrentUser() admin: Usuario,
+    @Param('idPago', new ParseUUIDPipe()) idPago: string,
+    @Body() dto: ConfirmarPagoBilateralDto,
+  ) {
+    return this.paymentsService.resolverDiscrepanciaPagoAdmin(admin, idPago, dto);
+  }
+
   @Post('services/:idProgramacion/comision')
   @Roles(Rol.ADMIN, Rol.SUPERADMIN, Rol.TRABAJADOR)
   @ApiOperation({ summary: 'Calcular y registrar comisión del 5% plataforma / 95% trabajador (CU-20 / RN-09)' })

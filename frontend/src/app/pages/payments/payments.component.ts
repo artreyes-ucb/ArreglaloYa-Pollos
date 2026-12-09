@@ -19,6 +19,7 @@ type ModalTipo =
   | 'anticipo'
   | 'pagoFinal'
   | 'confirmarPago'
+  | 'resolverDiscrepancia'
   | 'cancelar'
   | 'reembolso'
   | 'evaluar'
@@ -55,6 +56,7 @@ export class PaymentsComponent implements OnInit {
   protected readonly reputacionTrabajadorNombre = signal('');
   protected readonly filtroActivo = signal<FiltroServicio>('TODOS');
   protected readonly filtroEstadoReclamoAdmin = signal<string>('TODOS');
+  protected readonly filtroEstadoReembolsoAdmin = signal<string>('TODOS');
   protected readonly reclamosAdmin = signal<ReclamoItem[]>([]);
   protected readonly reembolsosAdmin = signal<ReembolsoItem[]>([]);
 
@@ -102,6 +104,12 @@ export class PaymentsComponent implements OnInit {
   protected readonly esAdmin = computed(
     () => this.rolActivo() === 'ADMIN' || this.rolActivo() === 'SUPERADMIN',
   );
+
+  protected readonly reembolsosAdminFiltrados = computed(() => {
+    const estado = this.filtroEstadoReembolsoAdmin();
+    const lista = this.reembolsosAdmin();
+    return estado === 'TODOS' ? lista : lista.filter((r) => r.estado === estado);
+  });
 
   // Formularios
   protected readonly formAnticipo = this.fb.nonNullable.group({
@@ -201,7 +209,7 @@ export class PaymentsComponent implements OnInit {
     } else if (tipo === 'pagoFinal') {
       const saldo = Number((sp.precioAcordado * 0.75).toFixed(2));
       this.formPagoFinal.reset({ monto: saldo > 0 ? saldo : sp.precioAcordado, referencia: '' });
-    } else if (tipo === 'confirmarPago' && pago) {
+    } else if ((tipo === 'confirmarPago' || tipo === 'resolverDiscrepancia') && pago) {
       this.formConfirmarPago.reset({ montoReportado: Number(pago.monto), referencia: pago.referencia ?? '' });
     } else if (tipo === 'cancelar' || tipo === 'reembolso') {
       this.formMotivo.reset({ motivo: '' });
@@ -264,10 +272,22 @@ export class PaymentsComponent implements OnInit {
 
   protected enviarConfirmacionPago(): void {
     const pago = this.pagoSeleccionado();
-    if (!pago || this.formConfirmarPago.invalid) return;
+    if (!pago) return;
+    if (this.formConfirmarPago.invalid) {
+      this.formConfirmarPago.markAllAsTouched();
+      this.error.set('Ingresa un monto válido mayor a 0.');
+      return;
+    }
+    const esAdminResolving = this.modalActivo() === 'resolverDiscrepancia';
+    const obs$ = esAdminResolving
+      ? this.paymentsService.resolverDiscrepanciaPago(pago.idPago, this.formConfirmarPago.getRawValue())
+      : this.paymentsService.confirmarPagoBilateral(pago.idPago, this.formConfirmarPago.getRawValue());
+
     this.ejecutarAccion(
-      this.paymentsService.confirmarPagoBilateral(pago.idPago, this.formConfirmarPago.getRawValue()),
-      'Confirmación de pago registrada correctamente.',
+      obs$,
+      esAdminResolving
+        ? 'Discrepancia conciliada administrativamente.'
+        : 'Confirmación de pago registrada correctamente.',
     );
   }
 
@@ -287,7 +307,12 @@ export class PaymentsComponent implements OnInit {
 
   protected enviarCancelacion(): void {
     const sp = this.servicioSeleccionado();
-    if (!sp || this.formMotivo.invalid) return;
+    if (!sp) return;
+    if (this.formMotivo.invalid) {
+      this.formMotivo.markAllAsTouched();
+      this.error.set('El motivo de cancelación es obligatorio y debe tener al menos 5 caracteres.');
+      return;
+    }
     this.ejecutarAccion(
       this.paymentsService.cancelarServicio(sp.idProgramacion, this.formMotivo.getRawValue().motivo),
       'Servicio contratado cancelado correctamente.',
@@ -296,7 +321,12 @@ export class PaymentsComponent implements OnInit {
 
   protected enviarReembolso(): void {
     const sp = this.servicioSeleccionado();
-    if (!sp || this.formMotivo.invalid) return;
+    if (!sp) return;
+    if (this.formMotivo.invalid) {
+      this.formMotivo.markAllAsTouched();
+      this.error.set('El motivo de reembolso es obligatorio y debe tener al menos 5 caracteres.');
+      return;
+    }
     this.ejecutarAccion(
       this.paymentsService.solicitarReembolso(sp.idProgramacion, this.formMotivo.getRawValue().motivo),
       'Solicitud de reembolso enviada para revisión administrativa.',
@@ -314,7 +344,12 @@ export class PaymentsComponent implements OnInit {
 
   protected enviarReclamo(): void {
     const sp = this.servicioSeleccionado();
-    if (!sp || this.formReclamo.invalid) return;
+    if (!sp) return;
+    if (this.formReclamo.invalid) {
+      this.formReclamo.markAllAsTouched();
+      this.error.set('La descripción del reclamo es obligatoria y debe tener al menos 10 caracteres.');
+      return;
+    }
     this.ejecutarAccion(
       this.paymentsService.crearReclamo(sp.idProgramacion, this.formReclamo.getRawValue()),
       'Reclamo registrado dentro del plazo de 7 días para revisión administrativa.',
@@ -323,7 +358,12 @@ export class PaymentsComponent implements OnInit {
 
   protected enviarResolucionReclamo(): void {
     const rec = this.reclamoSeleccionado();
-    if (!rec || this.formResolverReclamo.invalid) return;
+    if (!rec) return;
+    if (this.formResolverReclamo.invalid) {
+      this.formResolverReclamo.markAllAsTouched();
+      this.error.set('La resolución administrativa es obligatoria y debe tener al menos 5 caracteres.');
+      return;
+    }
     this.ejecutarAccion(
       this.paymentsService.resolverReclamo(rec.idReclamo, this.formResolverReclamo.getRawValue()),
       'Resolución del reclamo guardada en auditoría.',

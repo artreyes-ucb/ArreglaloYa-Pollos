@@ -284,6 +284,10 @@ export class PaymentsService {
       throw new ForbiddenException('No participas en este servicio para confirmar el pago');
     }
 
+    if (pago.estado === 'CONCILIADO') {
+      throw new BadRequestException('Este pago ya se encuentra CONCILIADO y no admite modificaciones');
+    }
+
     const ahora = new Date();
     if (esCliente && usuario.rolActivo === Rol.CLIENTE) {
       pago.montoReportadoCliente = dto.montoReportado.toFixed(2);
@@ -331,6 +335,85 @@ export class PaymentsService {
     // Si el servicio ya está completado y el pago final se concilió, calcular comisión 5% automáticamente
     if (guardado.tipo === 'PAGO_FINAL' && guardado.estado === 'CONCILIADO' && sp.estado === 'COMPLETADO') {
       await this.calcularComisionInterna(sp, usuario.idUsuario);
+    }
+
+    return guardado;
+  }
+
+  /**
+   * [CU-18][Sección 11.5.1]: Administrador concilia manualmente un pago DISCREPANTE.
+   */
+  async resolverDiscrepanciaPagoAdmin(
+    admin: Usuario,
+    idPago: string,
+    dto: ConfirmarPagoBilateralDto,
+  ) {
+    const pago = await this.pagoRepo.findOne({
+      where: { idPago },
+      relations: {
+        programacion: { solicitud: { cliente: true }, perfil: { usuario: true } },
+      },
+    });
+
+    if (!pago || !pago.programacion) {
+      throw new NotFoundException('Pago no encontrado');
+    }
+
+    if (pago.estado !== 'DISCREPANTE') {
+      throw new BadRequestException('Solo se pueden conciliar administrativamente pagos en estado DISCREPANTE');
+    }
+
+    const sp = pago.programacion;
+    const montoVerificado = Number(dto.montoReportado).toFixed(2);
+    const ahora = new Date();
+
+    pago.monto = montoVerificado;
+    pago.montoReportadoCliente = montoVerificado;
+    pago.montoReportadoTrabajador = montoVerificado;
+    pago.confirmadoCliente = true;
+    pago.confirmadoTrabajador = true;
+    pago.fechaConfirmacionCliente = pago.fechaConfirmacionCliente ?? ahora;
+    pago.fechaConfirmacionTrabajador = pago.fechaConfirmacionTrabajador ?? ahora;
+    pago.estado = 'CONCILIADO';
+    if (dto.referencia?.trim()) {
+      pago.referencia = dto.referencia.trim();
+    }
+
+    const guardado = await this.pagoRepo.save(pago);
+
+    await this.auditService.registrarEvento(
+      admin.idUsuario,
+      'RESOLVER_DISCREPANCIA_PAGO',
+      'pagos',
+      guardado.idPago,
+      {
+        idProgramacion: sp.idProgramacion,
+        montoConciliado: montoVerificado,
+        referencia: guardado.referencia,
+      },
+    );
+
+    await this.notificationsService.crearNotificacionesMasivas([
+      {
+        idUsuario: sp.solicitud.cliente.idUsuario,
+        tipo: 'PAGO_CONCILIADO_ADMIN',
+        titulo: 'Discrepancia de pago resuelta',
+        mensaje: `Administración concilió el pago (${pago.tipo}) por Bs. ${montoVerificado}.`,
+        entidadRelacionada: 'servicios_programados',
+        idEntidadRelacionada: sp.idProgramacion,
+      },
+      {
+        idUsuario: sp.perfil.usuario.idUsuario,
+        tipo: 'PAGO_CONCILIADO_ADMIN',
+        titulo: 'Discrepancia de pago resuelta',
+        mensaje: `Administración concilió el pago (${pago.tipo}) por Bs. ${montoVerificado}.`,
+        entidadRelacionada: 'servicios_programados',
+        idEntidadRelacionada: sp.idProgramacion,
+      },
+    ]);
+
+    if (guardado.tipo === 'PAGO_FINAL' && sp.estado === 'COMPLETADO') {
+      await this.calcularComisionInterna(sp, admin.idUsuario);
     }
 
     return guardado;

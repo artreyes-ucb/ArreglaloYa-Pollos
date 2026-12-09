@@ -7,9 +7,6 @@
     </div>
   </header>
 
-  @if (error()) { <div class="alert alert--error" role="alert">{{ error() }}</div> }
-  @if (exito()) { <div class="alert alert--success" role="status">{{ exito() }}</div> }
-
   <article class="card worker-card">
     <div class="card__header"><div><h2>Disponibilidad semanal</h2><p>Activa los días en los que recibes servicios y define tu horario.</p></div></div>
     <div class="card__body">
@@ -23,6 +20,14 @@
           </div>
         }
       </div>
+
+      @if (errorDisponibilidad()) {
+        <div class="alert alert--error" role="alert" style="margin-top: 0.75rem;">{{ errorDisponibilidad() }}</div>
+      }
+      @if (exitoDisponibilidad()) {
+        <div class="alert alert--success" role="status" style="margin-top: 0.75rem;">{{ exitoDisponibilidad() }}</div>
+      }
+
       <div class="actions"><button class="btn btn--primary" type="button" [disabled]="guardando() || cargando()" (click)="guardarDisponibilidad()">{{ guardando() ? 'Guardando…' : 'Guardar disponibilidad' }}</button></div>
     </div>
   </article>
@@ -45,7 +50,7 @@
               <option value="">-- Selecciona una cotización aceptada --</option>
               @for (item of pendientesProgramar(); track item.idCotizacion) {
                 <option [value]="item.idSolicitud">
-                  {{ item.referencia }} · {{ item.categoria }} ({{ item.zona }}) — {{ item.clienteNombre }} · Bs. {{ item.precioTotal }}
+                  {{ item.categoria }} ({{ item.zona }}) — {{ item.clienteNombre }} · Bs. {{ item.precioTotal }}
                 </option>
               }
             </select>
@@ -68,11 +73,11 @@
         </form>
       }
 
-      @if (error()) {
-        <div class="alert alert--error" role="alert" style="margin-top: 0.75rem;">{{ error() }}</div>
+      @if (errorProgramacion()) {
+        <div class="alert alert--error" role="alert" style="margin-top: 0.75rem;">{{ errorProgramacion() }}</div>
       }
-      @if (exito()) {
-        <div class="alert alert--success" role="status" style="margin-top: 0.75rem;">{{ exito() }}</div>
+      @if (exitoProgramacion()) {
+        <div class="alert alert--success" role="status" style="margin-top: 0.75rem;">{{ exitoProgramacion() }}</div>
       }
 
       <p class="form-hint">El servidor comprobará que tu perfil esté aprobado, que la solicitud siga activa, que el horario esté dentro de tu disponibilidad y que no exista un cruce con otro servicio.</p>

@@ -139,4 +139,11 @@ export class PaymentsService {
   listarReembolsosAdmin(): Observable<ReembolsoItem[]> {
     return this.http.get<ReembolsoItem[]>(`${this.baseUrl}/reembolsos`);
   }
+
+  resolverDiscrepanciaPago(
+    idPago: string,
+    payload: { montoReportado: number; referencia?: string },
+  ): Observable<PagoItem> {
+    return this.http.patch<PagoItem>(`${this.baseUrl}/${idPago}/resolve-discrepancy`, payload);
+  }
 }
