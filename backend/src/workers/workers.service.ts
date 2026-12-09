@@ -574,13 +574,14 @@ if (
     const programacionRepository = manager.getRepository(ServicioProgramado);
 
     const programacion = programacionRepository.create({
-      solicitud,
-      perfil,
-      cotizacion: cotizacionAceptada,
-      fechaServicio: dto.fechaServicio,
-      horaInicio: dto.horaInicio,
-      horaFin: dto.horaFin,
-      estado: 'PROGRAMADO',
+    solicitud,
+    perfil,
+    cotizacion: cotizacionAceptada,
+    precioAcordado: cotizacionAceptada.precioTotal,
+    fechaServicio: dto.fechaServicio,
+    horaInicio: dto.horaInicio,
+    horaFin: dto.horaFin,
+    estado: 'PROGRAMADO',
     });
 
     const guardado = await programacionRepository.save(programacion);
