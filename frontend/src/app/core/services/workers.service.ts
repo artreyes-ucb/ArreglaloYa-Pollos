@@ -55,4 +55,8 @@ export class WorkersService {
   programarServicio(payload: ProgramarServicioPayload): Observable<unknown> {
     return this.http.post(`${this.baseUrl}/me/schedule`, payload);
   }
+
+  listarCotizacionesAceptadasPendientes(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.baseUrl}/me/accepted-quotations`);
+  }
 }

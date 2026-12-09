@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, In } from 'typeorm';
+import { Evaluacion } from '../entities/evaluacion.entity';
 import { AuditService } from '../audit/audit.service';
 import { CategoriaServicio } from '../entities/categoria-servicio.entity';
 import { PerfilTrabajador } from '../entities/perfil-trabajador.entity';
@@ -21,6 +22,7 @@ import { ServicioProgramado } from '../entities/servicio-programado.entity';
 import { SolicitudServicio } from '../entities/solicitud-servicio.entity';
 import { GuardarDisponibilidadDto } from './dto/guardar-disponibilidad.dto';
 import { ProgramarServicioDto } from './dto/programar-servicio.dto';
+import { Usuario } from '../entities/usuario.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 
 const RELACIONES_PERFIL = {
@@ -181,12 +183,47 @@ export class WorkersService {
       throw new NotFoundException('Perfil de trabajador no encontrado');
     }
 
+    const evaluaciones = await this.dataSource.getRepository(Evaluacion).find({
+      where: { idTrabajador: perfil.usuario.idUsuario },
+      relations: { cliente: true, programacion: { solicitud: { categoria: true } } },
+      order: { fechaEvaluacion: 'DESC' },
+    });
+
+    const totalEvaluaciones = evaluaciones.length;
+    const distribucion: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    let suma = 0;
+    for (const ev of evaluaciones) {
+      suma += ev.puntuacion;
+      if (distribucion[ev.puntuacion] !== undefined) {
+        distribucion[ev.puntuacion] += 1;
+      }
+    }
+
+    const promedioCalificacion =
+      totalEvaluaciones > 0 ? Number((suma / totalEvaluaciones).toFixed(2)) : 0;
+
     return {
       idPerfil: perfil.idPerfil,
+      idUsuario: perfil.usuario.idUsuario,
       nombres: perfil.usuario.nombres,
       apellidos: perfil.usuario.apellidos,
       descripcion: perfil.descripcion,
       anosExperiencia: perfil.anosExperiencia,
+      reputacion: {
+        promedioCalificacion,
+        totalEvaluaciones,
+        distribucion,
+        resenasRecientes: evaluaciones.slice(0, 10).map((ev) => ({
+          idEvaluacion: ev.idEvaluacion,
+          puntuacion: ev.puntuacion,
+          comentario: ev.comentario,
+          fechaEvaluacion: ev.fechaEvaluacion,
+          clienteNombre: ev.cliente
+            ? `${ev.cliente.nombres} ${ev.cliente.apellidos}`
+            : 'Cliente verificado',
+          categoria: ev.programacion?.solicitud?.categoria?.nombre ?? 'Servicio',
+        })),
+      },
       servicios: perfil.servicios.map((servicio) => ({
         idServicioTrabajador: servicio.idServicioTrabajador,
         categoria: {
@@ -342,6 +379,7 @@ export class WorkersService {
       fechaValidacion: perfil.fechaValidacion,
     };
   }
+
   async guardarDisponibilidad(
     idUsuario: string,
     dto: GuardarDisponibilidadDto,
@@ -406,6 +444,7 @@ export class WorkersService {
       disponibilidad: guardado,
     };
   }
+
   async obtenerMiDisponibilidad(idUsuario: string) {
     const perfil = await this.dataSource
       .getRepository(PerfilTrabajador)
@@ -421,6 +460,62 @@ export class WorkersService {
       where: { perfil: { idPerfil: perfil.idPerfil } },
       order: { diaSemana: 'ASC' },
     });
+  }
+
+  async listarCotizacionesAceptadasPendientes(usuario: Usuario) {
+    const perfilRepo = this.dataSource.getRepository(PerfilTrabajador);
+    const cotizacionRepo = this.dataSource.getRepository(Cotizacion);
+    const servicioRepo = this.dataSource.getRepository(ServicioProgramado);
+
+    const perfil = await perfilRepo.findOne({
+      where: { usuario: { idUsuario: usuario.idUsuario } },
+    });
+    if (!perfil) {
+      return [];
+    }
+
+    const cotizaciones = await cotizacionRepo.find({
+      where: {
+        perfil: { idPerfil: perfil.idPerfil },
+        estado: 'ACEPTADA',
+      },
+      relations: {
+        solicitud: {
+          cliente: true,
+          categoria: true,
+          zona: true,
+        },
+      },
+      order: { fechaRespuesta: 'DESC', fechaEnvio: 'DESC' },
+    });
+
+    if (cotizaciones.length === 0) {
+      return [];
+    }
+
+    const idsCotizaciones = cotizaciones.map((c) => c.idCotizacion);
+    const yaProgramadas = await servicioRepo
+      .createQueryBuilder('sp')
+      .select('sp.id_cotizacion', 'idCotizacion')
+      .where('sp.id_cotizacion IN (:...ids)', { ids: idsCotizaciones })
+      .andWhere('sp.estado != :cancelado', { cancelado: 'CANCELADO' })
+      .getRawMany<{ idCotizacion: string }>();
+
+    const setProgramadas = new Set(yaProgramadas.map((r) => r.idCotizacion));
+
+    return cotizaciones
+      .filter((c) => !setProgramadas.has(c.idCotizacion))
+      .map((c) => ({
+        idCotizacion: c.idCotizacion,
+        idSolicitud: c.solicitud.idSolicitud,
+        referencia: `#${c.solicitud.idSolicitud.slice(0, 8).toUpperCase()}`,
+        descripcion: c.solicitud.descripcion,
+        categoria: c.solicitud.categoria?.nombre ?? 'Servicio',
+        zona: c.solicitud.zona?.nombre ?? 'Sin zona',
+        fechaPreferida: c.solicitud.fechaPreferida,
+        precioTotal: Number(c.precioTotal),
+        clienteNombre: `${c.solicitud.cliente.nombres} ${c.solicitud.cliente.apellidos}`,
+      }));
   }
 
   async programarServicio(idUsuario: string, dto: ProgramarServicioDto) {
@@ -514,6 +609,12 @@ export class WorkersService {
         throw new BadRequestException('La fecha del servicio no es válida');
       }
 
+      if (dto.fechaServicio < new Date().toISOString().slice(0, 10)) {
+        throw new BadRequestException(
+          'No se pueden programar servicios en fechas pasadas',
+        );
+      }
+
       const diaSemana = ((fecha.getUTCDay() + 6) % 7) + 1;
 
       const disponibilidad = await manager
@@ -543,12 +644,6 @@ export class WorkersService {
       ) {
         throw new BadRequestException(
           'El horario solicitado está fuera de la disponibilidad del trabajador',
-        );
-      }
-
-      if (dto.fechaServicio < new Date().toISOString().slice(0, 10)) {
-        throw new BadRequestException(
-          'No se pueden programar servicios en fechas pasadas',
         );
       }
 
@@ -604,6 +699,7 @@ export class WorkersService {
         solicitud,
         perfil,
         cotizacion: cotizacionAceptada,
+        precioAcordado: Number(cotizacionAceptada.precioTotal).toFixed(2),
         fechaServicio: dto.fechaServicio,
         horaInicio: dto.horaInicio,
         horaFin: dto.horaFin,

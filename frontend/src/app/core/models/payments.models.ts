@@ -59,6 +59,8 @@ export interface ReembolsoItem {
 
 export interface ServicioEconomicoItem {
   idProgramacion: string;
+  idCotizacion: string | null;
+  precioBloqueadoPorCotizacion: boolean;
   estado: 'PROGRAMADO' | 'EN_PROCESO' | 'COMPLETADO' | 'CANCELADO' | string;
   fechaServicio: string;
   horaInicio: string;
@@ -85,4 +87,21 @@ export interface ServicioEconomicoItem {
   evaluacion: EvaluacionItem | null;
   reclamos: ReclamoItem[];
   reembolso: ReembolsoItem | null;
+}
+
+export interface ResenaPublicaItem {
+  idEvaluacion: string;
+  puntuacion: number;
+  comentario: string | null;
+  fechaEvaluacion: string;
+  clienteNombre: string;
+  categoria: string;
+}
+
+export interface ReputacionTrabajador {
+  idTrabajador: string;
+  promedioCalificacion: number;
+  totalEvaluaciones: number;
+  distribucion: Record<number, number>;
+  resenasRecientes: ResenaPublicaItem[];
 }
