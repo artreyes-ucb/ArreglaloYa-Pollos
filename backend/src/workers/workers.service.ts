@@ -210,6 +210,7 @@ export class WorkersService {
       idUsuario: perfil.usuario.idUsuario,
       descripcion: perfil.descripcion,
       anosExperiencia: perfil.anosExperiencia,
+      documentoIdentidad: perfil.documentoIdentidad,
       // Datos privados: solo se incluyen en la ruta /workers/me.
       datosBancarios: perfil.datosBancarios,
       estadoValidacion: perfil.estadoValidacion,
