@@ -68,6 +68,7 @@ export class PaymentsService {
       .leftJoinAndSelect('solicitud.zona', 'zona')
       .leftJoinAndSelect('sp.perfil', 'perfil')
       .leftJoinAndSelect('perfil.usuario', 'trabajador')
+      .leftJoinAndSelect('sp.cotizacion', 'cotizacion')
       .orderBy('sp.fechaCreacion', 'DESC');
 
     if (usuario.rolActivo === Rol.CLIENTE) {
@@ -780,6 +781,7 @@ export class PaymentsService {
       relations: {
         solicitud: { cliente: true, categoria: true, zona: true },
         perfil: { usuario: true },
+        cotizacion: true,
       },
     });
     if (!sp) {
@@ -805,6 +807,10 @@ export class PaymentsService {
 
     return {
       idProgramacion: sp.idProgramacion,
+      idCotizacion: sp.cotizacion?.idCotizacion ?? null,
+      precioCotizacion: sp.cotizacion
+        ? Number(sp.cotizacion.precioTotal)
+        : null,
       estado: sp.estado,
       fechaServicio: sp.fechaServicio,
       horaInicio: sp.horaInicio,
