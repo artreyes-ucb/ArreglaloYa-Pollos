@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { RolAlternable } from '../../core/models/auth.models';
@@ -18,7 +17,7 @@ interface DestinoNotificacion {
 
 @Component({
   selector: 'app-notifications',
-  imports: [DatePipe],
+  imports: [],
   templateUrl: './notifications.component.html',
   styleUrl: './notifications.component.css',
 })
@@ -37,6 +36,10 @@ export class NotificationsComponent implements OnInit, OnDestroy {
   protected readonly navegandoId = signal<string | null>(null);
   protected readonly error = signal('');
   protected readonly mensaje = signal('');
+  private readonly formateadorFecha = new Intl.DateTimeFormat('es-BO', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', timeZone: 'America/La_Paz',
+  });
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -277,8 +280,16 @@ export class NotificationsComponent implements OnInit, OnDestroy {
       RECLAMO_RECIBIDO: 'Reclamo recibido',
       RECLAMO_RESUELTO: 'Reclamo resuelto',
       VALIDACION_PERFIL: 'Validación de perfil',
+      PERFIL_TRABAJADOR_APROBADO: 'Perfil aprobado',
+      PERFIL_TRABAJADOR_RECHAZADO: 'Perfil rechazado',
+      AMONESTACION: 'Amonestación',
     };
     return mapa[tipo] ?? tipo;
+  }
+
+  protected formatearFecha(fecha: string): string {
+    const valor = new Date(fecha);
+    return Number.isNaN(valor.getTime()) ? '—' : this.formateadorFecha.format(valor);
   }
 
   protected claseTipo(tipo: string): string {
@@ -289,6 +300,7 @@ export class NotificationsComponent implements OnInit, OnDestroy {
       case 'SERVICIO_COMPLETADO':
       case 'PAGO_FINAL_REGISTRADO':
       case 'NUEVA_EVALUACION':
+      case 'PERFIL_TRABAJADOR_APROBADO':
         return 'chip chip--trabajador';
       case 'SOLICITUD_PRIORIDAD_REDUCIDA':
       case 'SERVICIO_TERMINADO_TRABAJADOR':
@@ -304,7 +316,10 @@ export class NotificationsComponent implements OnInit, OnDestroy {
       case 'SOLICITUD_VENCIDA':
       case 'SERVICIO_CANCELADO':
       case 'RECLAMO_RECIBIDO':
+      case 'PERFIL_TRABAJADOR_RECHAZADO':
         return 'badge badge--inactivo';
+      case 'AMONESTACION':
+        return 'chip chip--superadmin';
       default:
         return 'chip chip--cliente';
     }
@@ -495,7 +510,8 @@ export class NotificationsComponent implements OnInit, OnDestroy {
     if (
       entidad === 'perfiles_trabajador' ||
       entidad === 'perfil_trabajador' ||
-      item.tipo === 'VALIDACION_PERFIL'
+      item.tipo === 'VALIDACION_PERFIL' ||
+      item.tipo.startsWith('PERFIL_TRABAJADOR_')
     ) {
       return {
         ruta: '/profile',

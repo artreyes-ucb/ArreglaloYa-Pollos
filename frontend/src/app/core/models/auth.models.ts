@@ -88,6 +88,38 @@ export interface ActorAuditoria {
   correo: string;
 }
 
+export type TipoSancion = 'AMONESTACION' | 'SUSPENSION_TEMPORAL' | 'SUSPENSION_DEFINITIVA';
+
+export interface CrearSancionPayload {
+  correo: string;
+  tipo: TipoSancion;
+  motivo: string;
+  fechaFin?: string;
+}
+
+export interface SancionUsuario {
+  idSancion: string;
+  idUsuarioAfectado: string;
+  nombres: string;
+  apellidos: string;
+  correo: string;
+  tipo: TipoSancion;
+  motivo: string;
+  fechaInicio: string;
+  fechaFin: string | null;
+  estado: string;
+  adminNombres: string;
+  adminApellidos: string;
+}
+
+export interface ReportesAdministrativos {
+  solicitudes: Array<{ estado: string; cantidad: string }>;
+  servicios: { completados: string; cancelados: string };
+  trabajadores: Array<{ estado: string; cantidad: string }>;
+  reclamos: Array<{ estado: string; cantidad: string }>;
+  ingresos: string;
+}
+
 export interface RegistroAuditoria {
   idAuditoria: string;
   accion: string;

@@ -12,6 +12,23 @@
   margin: 0;
 }
 
+.seccion .card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.filtros-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 1rem;
+  align-items: end;
+}
+
+.filtros-grid > .btn {
+  justify-self: start;
+}
+
 /* ==========================================================================
    Tarjetas de estadísticas
    ========================================================================== */
@@ -98,6 +115,16 @@
   color: var(--muted);
   font-size: 0.72rem;
   line-height: 1.35;
+}
+
+.stat-card p {
+  margin: 0.25rem 0 0;
+  color: var(--text-soft);
+  font-size: 0.86rem;
+}
+
+.stat-card p + p {
+  margin-top: 0.1rem;
 }
 
 /* ==========================================================================

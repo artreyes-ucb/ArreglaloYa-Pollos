@@ -21,10 +21,12 @@
         }
         Actualizar
       </button>
-      <button class="btn btn--primary" type="button" (click)="abrirModalCrear()">
-        <span aria-hidden="true">+</span>
-        Nuevo administrador
-      </button>
+      @if (auth.esSuperadmin()) {
+        <button class="btn btn--primary" type="button" (click)="abrirModalCrear()">
+          <span aria-hidden="true">+</span>
+          Nuevo administrador
+        </button>
+      }
     </div>
   </header>
 
@@ -32,7 +34,7 @@
     <div class="alert alert--success" role="status">{{ exito() }}</div>
   }
 
-  @if (errorAdmins()) {
+  @if (auth.esSuperadmin() && errorAdmins()) {
     <div class="alert alert--error" role="alert">{{ errorAdmins() }}</div>
   }
 
@@ -125,6 +127,7 @@
   </div>
 
 
+  @if (auth.esAdminOSuperadmin()) {
   <article class="card seccion">
     <div class="card__header">
       <div>
@@ -196,6 +199,7 @@
       </div>
     }
   </article>
+  }
 
   @if (cargandoDetallePerfil()) {
     <div class="modal-backdrop">
@@ -307,7 +311,7 @@
     </div>
   }
 
-
+  @if (auth.esAdminOSuperadmin()) {
   <article class="card seccion">
     <div class="card__header">
       <div>
@@ -454,7 +458,9 @@
       </div>
     }
   </article>
+  }
 
+  @if (auth.esSuperadmin()) {
   <article class="card seccion">
     <div class="card__header">
       <div>
@@ -584,6 +590,85 @@
         </table>
       </div>
     }
+  </article>
+  }
+
+  <article class="card seccion">
+    <div class="card__header">
+      <div>
+        <h2>Sanciones y suspensiones</h2>
+        <p>Registra una amonestación o suspensión y consulta el historial auditado.</p>
+      </div>
+    </div>
+    <div class="card__body">
+      @if (errorSanciones()) { <div class="alert alert--error" role="alert">{{ errorSanciones() }}</div> }
+      <form [formGroup]="formSancion" (ngSubmit)="crearSancion()" class="filtros-grid">
+        <div class="field">
+          <label for="sancion-usuario">Correo del usuario afectado</label>
+          <input id="sancion-usuario" formControlName="idUsuarioAfectado" placeholder="ejemplo@dominio.com" />
+        </div>
+        <div class="field">
+          <label for="sancion-tipo">Tipo</label>
+          <select id="sancion-tipo" formControlName="tipo">
+            @for (tipo of tiposSancion; track tipo) { <option [value]="tipo">{{ tipo }}</option> }
+          </select>
+        </div>
+        <div class="field">
+          <label for="sancion-motivo">Motivo</label>
+          <input id="sancion-motivo" formControlName="motivo" maxlength="2000" />
+        </div>
+        @if (formSancion.controls.tipo.value === 'SUSPENSION_TEMPORAL') {
+          <div class="field">
+            <label for="sancion-fecha-fin">Fecha de fin</label>
+            <input id="sancion-fecha-fin" type="date" lang="es-BO" formControlName="fechaFin" />
+          </div>
+        }
+        <button class="btn btn--primary" type="submit" [disabled]="procesandoSancion()">
+          Registrar sanción
+        </button>
+      </form>
+    </div>
+
+    <div class="tabla-wrap"><table class="tabla tabla--apilable">
+      <thead><tr><th>Usuario</th><th>Tipo</th><th>Motivo</th><th>Inicio</th><th>Fin</th><th>Estado</th><th>Responsable</th></tr></thead>
+      <tbody>@for (sancion of sanciones(); track sancion.idSancion) {
+        <tr><td data-label="Usuario"><div class="celda-principal"><strong>{{ sancion.nombres }} {{ sancion.apellidos }}</strong><span>{{ sancion.correo }}</span></div></td><td data-label="Tipo">{{ sancion.tipo }}</td><td data-label="Motivo">{{ sancion.motivo }}</td><td data-label="Inicio">{{ formatearFecha(sancion.fechaInicio) }}</td><td data-label="Fin">{{ sancion.fechaFin ? formatearFecha(sancion.fechaFin) : '—' }}</td><td data-label="Estado">{{ sancion.estado }}</td><td data-label="Responsable">{{ sancion.adminNombres }} {{ sancion.adminApellidos }}</td></tr>
+      } @empty { <tr><td colspan="7">No hay sanciones registradas.</td></tr> }</tbody>
+    </table></div>
+  </article>
+
+  <article class="card seccion">
+    <div class="card__header">
+      <div>
+        <h2>Reportes administrativos</h2>
+        <p>Métricas del sistema filtradas por fecha de registro.</p>
+      </div>
+    </div>
+
+    <div class="card__body">
+      <div class="filtros-grid">
+        <div class="field">
+          <label for="reporte-desde">Desde</label>
+          <input id="reporte-desde" type="date" lang="es-BO" [value]="fechaDesdeReporte()" (input)="fechaDesdeReporte.set($any($event.target).value)" />
+        </div>
+        <div class="field">
+          <label for="reporte-hasta">Hasta</label>
+          <input id="reporte-hasta" type="date" lang="es-BO" [value]="fechaHastaReporte()" (input)="fechaHastaReporte.set($any($event.target).value)" />
+        </div>
+        <button class="btn btn--secondary" type="button" (click)="cargarReportes()">Filtrar</button>
+      </div>
+
+      @if (errorReportes()) { <div class="alert alert--error" role="alert">{{ errorReportes() }}</div> }
+      @if (reportes(); as reporte) {
+        <div class="stats-grid">
+          <article class="stat-card"><div><span class="stat-card__label">Solicitudes por estado</span>@for (item of reporte.solicitudes; track item.estado) { <p>{{ item.estado }}: {{ item.cantidad }}</p> }</div></article>
+          <article class="stat-card"><div><span class="stat-card__label">Servicios</span><p>Completados: {{ reporte.servicios.completados }}</p><p>Cancelados: {{ reporte.servicios.cancelados }}</p></div></article>
+          <article class="stat-card"><div><span class="stat-card__label">Trabajadores</span>@for (item of reporte.trabajadores; track item.estado) { <p>{{ item.estado }}: {{ item.cantidad }}</p> }</div></article>
+          <article class="stat-card"><div><span class="stat-card__label">Reclamos</span>@for (item of reporte.reclamos; track item.estado) { <p>{{ item.estado }}: {{ item.cantidad }}</p> }</div></article>
+          <article class="stat-card"><div><span class="stat-card__label">Ingresos por comisiones</span><strong class="stat-card__valor">{{ reporte.ingresos }} Bs.</strong></div></article>
+        </div>
+      }
+    </div>
   </article>
 
   <article class="card seccion">

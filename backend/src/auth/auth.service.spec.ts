@@ -215,17 +215,20 @@ describe('AuthService (Bloque 3 - Pruebas Unitarias)', () => {
       expect(usuarioRepo.update).not.toHaveBeenCalled();
     });
 
-    it('genera código de 6 dígitos en forgotPassword para usuario válido y lo registra en auditoría', async () => {
+    it('genera código de 6 dígitos hasheado en forgotPassword y oculta el código en producción', async () => {
       usuarioRepo.findOne.mockResolvedValue({
         idUsuario: 'user-1',
         correo: 'ana@ejemplo.com',
       });
 
-      const res = await service.forgotPassword({ correo: 'ana@ejemplo.com' });
+      const resDev = await service.forgotPassword({ correo: 'ana@ejemplo.com' });
 
-      expect(res.codigo).toMatch(/^\d{6}$/);
-      expect(res.expiraEnMinutos).toBe(15);
-      expect(usuarioRepo.update).toHaveBeenCalled();
+      expect(resDev.codigo).toMatch(/^\d{6}$/);
+      expect(resDev.expiraEnMinutos).toBe(15);
+      expect(usuarioRepo.update).toHaveBeenCalledWith(
+        { idUsuario: 'user-1' },
+        expect.objectContaining({ resetToken: 'hashed-secret' }),
+      );
       expect(auditService.registrarEvento).toHaveBeenCalledWith(
         'user-1',
         'SOLICITUD_RECUPERACION_CONTRASENA',
@@ -233,15 +236,22 @@ describe('AuthService (Bloque 3 - Pruebas Unitarias)', () => {
         'user-1',
         expect.objectContaining({ correo: 'ana@ejemplo.com' }),
       );
+
+      configService.get.mockImplementation((key: string, defVal: unknown) =>
+        key === 'NODE_ENV' ? 'production' : defVal,
+      );
+      const resProd = await service.forgotPassword({ correo: 'ana@ejemplo.com' });
+      expect(resProd.codigo).toBeUndefined();
     });
 
-    it('rechaza con BadRequestException si el código de recuperación expiró', async () => {
+    it('rechaza con BadRequestException si el código de recuperación es inválido o expiró', async () => {
       qbMock.getOne.mockResolvedValue({
         idUsuario: 'user-1',
         correo: 'ana@ejemplo.com',
-        resetToken: '123456',
+        resetToken: 'hashed-123456',
         resetTokenExpira: new Date(Date.now() - 60_000),
       });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
 
       await expect(
         service.resetPassword({
@@ -250,15 +260,32 @@ describe('AuthService (Bloque 3 - Pruebas Unitarias)', () => {
           nuevaContrasena: 'NuevaPassword123!',
         }),
       ).rejects.toThrow(BadRequestException);
-    });
 
-    it('restablece la contraseña cuando el código es válido y vigente', async () => {
       qbMock.getOne.mockResolvedValue({
         idUsuario: 'user-1',
         correo: 'ana@ejemplo.com',
-        resetToken: '123456',
+        resetToken: 'hashed-123456',
         resetTokenExpira: new Date(Date.now() + 10 * 60_000),
       });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+
+      await expect(
+        service.resetPassword({
+          correo: 'ana@ejemplo.com',
+          codigo: '000000',
+          nuevaContrasena: 'NuevaPassword123!',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('restablece la contraseña cuando el código coincide vía bcrypt y está vigente', async () => {
+      qbMock.getOne.mockResolvedValue({
+        idUsuario: 'user-1',
+        correo: 'ana@ejemplo.com',
+        resetToken: 'hashed-123456',
+        resetTokenExpira: new Date(Date.now() + 10 * 60_000),
+      });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
 
       const res = await service.resetPassword({
         correo: 'ana@ejemplo.com',
@@ -266,6 +293,7 @@ describe('AuthService (Bloque 3 - Pruebas Unitarias)', () => {
         nuevaContrasena: 'NuevaPassword123!',
       });
 
+      expect(bcrypt.compare).toHaveBeenCalledWith('123456', 'hashed-123456');
       expect(res.message).toContain('restablecida correctamente');
       expect(usuarioRepo.update).toHaveBeenCalledWith(
         { idUsuario: 'user-1' },

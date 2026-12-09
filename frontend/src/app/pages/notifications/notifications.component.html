@@ -90,6 +90,11 @@
         <option value="NUEVA_EVALUACION,RECLAMO_RECIBIDO,RECLAMO_RESUELTO">
           Evaluaciones y reclamos
         </option>
+        <option
+          value="PERFIL_TRABAJADOR_APROBADO,PERFIL_TRABAJADOR_RECHAZADO,VALIDACION_PERFIL,AMONESTACION"
+        >
+          Perfil profesional y sanciones
+        </option>
       </select>
 
       <input
@@ -155,7 +160,7 @@
                 <span [class]="claseTipo(item.tipo)">{{ etiquetaTipo(item.tipo) }}</span>
                 <strong class="notif-item__title">{{ item.titulo }}</strong>
               </div>
-              <span class="notif-item__date">{{ item.fechaEnvio | date: 'dd/MM/yyyy HH:mm' }}</span>
+              <span class="notif-item__date">{{ formatearFecha(item.fechaEnvio) }}</span>
             </div>
 
             <p class="notif-item__msg">{{ item.mensaje }}</p>
