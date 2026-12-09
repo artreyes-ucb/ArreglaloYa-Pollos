@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { NotificacionItem } from '../../core/models/requests.models';
@@ -8,7 +7,7 @@ import { mensajeDeError } from '../../core/utils/http-error.util';
 
 @Component({
   selector: 'app-notifications',
-  imports: [DatePipe],
+  imports: [],
   templateUrl: './notifications.component.html',
   styleUrl: './notifications.component.css',
 })
@@ -23,6 +22,10 @@ export class NotificationsComponent implements OnInit {
   protected readonly procesando = signal(false);
   protected readonly error = signal('');
   protected readonly mensaje = signal('');
+  private readonly formateadorFecha = new Intl.DateTimeFormat('es-BO', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', timeZone: 'America/La_Paz',
+  });
 
   ngOnInit(): void {
     this.cargar();
@@ -115,8 +118,14 @@ export class NotificationsComponent implements OnInit {
       SOLICITUD_PRIORIDAD_REDUCIDA: 'Vigencia (3 días)',
       SOLICITUD_VENCIDA: 'Caducidad (30 días)',
       NUEVA_SOLICITUD_COMPATIBLE: 'Nueva oportunidad',
+      AMONESTACION: 'Amonestación',
     };
     return mapa[tipo] ?? tipo;
+  }
+
+  protected formatearFecha(fecha: string): string {
+    const valor = new Date(fecha);
+    return Number.isNaN(valor.getTime()) ? '—' : this.formateadorFecha.format(valor);
   }
 
   protected claseTipo(tipo: string): string {
@@ -129,6 +138,8 @@ export class NotificationsComponent implements OnInit {
       case 'SOLICITUD_CANCELADA':
       case 'SOLICITUD_VENCIDA':
         return 'badge badge--inactivo';
+      case 'AMONESTACION':
+        return 'chip chip--superadmin';
       default:
         return 'chip chip--cliente';
     }
