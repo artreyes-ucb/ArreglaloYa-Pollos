@@ -241,6 +241,11 @@ describe('QuotationsService - Incrementos de precio (CU-03)', () => {
       expect.objectContaining({
         usuario: { idUsuario: 'cliente-1' },
         tipo: 'INCREMENTO_COTIZACION',
+        titulo: 'Nuevo incremento de precio solicitado',
+        mensaje: expect.stringContaining('Bs 150.00'),
+        entidadRelacionada: 'COTIZACION',
+        idEntidadRelacionada: 'cotizacion-1',
+        leida: false,
       }),
     );
     expect(resultado).toMatchObject({
@@ -276,7 +281,13 @@ describe('QuotationsService - Incrementos de precio (CU-03)', () => {
     incrementoMgrRepo.findOne.mockResolvedValue({ ...incrementoPendiente });
     incrementoMgrRepo.save.mockImplementation(async (entity: unknown) => entity);
     cotizacionMgrRepo.findOne.mockResolvedValue({ ...cotizacionAceptada });
-    cotizacionMgrRepo.save.mockImplementation(async (entity: unknown) => entity);
+    const cotizacionesGuardadas: Array<Record<string, unknown>> = [];
+    cotizacionMgrRepo.save.mockImplementation(
+      async (entity: Record<string, unknown>) => {
+        cotizacionesGuardadas.push(entity);
+        return entity;
+      },
+    );
     servicioMgrRepo.findOne.mockResolvedValue({ precioAcordado: '100.00' });
     servicioMgrRepo.save.mockImplementation(async (entity: unknown) => entity);
 
@@ -292,6 +303,15 @@ describe('QuotationsService - Incrementos de precio (CU-03)', () => {
         precioManoObra: '130.00',
       }),
     );
+
+    // Se conserva la invariante del CHECK de la base de datos.
+    const cotizacionGuardada = cotizacionesGuardadas[0];
+    expect(Number(cotizacionGuardada.precioTotal)).toBeCloseTo(
+      Number(cotizacionGuardada.precioManoObra) +
+        Number(cotizacionGuardada.precioMateriales),
+      2,
+    );
+
     expect(servicioMgrRepo.save).toHaveBeenCalledWith(
       expect.objectContaining({ precioAcordado: '150.00' }),
     );
@@ -300,8 +320,35 @@ describe('QuotationsService - Incrementos de precio (CU-03)', () => {
     expect(notificacionMgrRepo.save).toHaveBeenCalledWith(
       expect.objectContaining({
         usuario: { idUsuario: 'usuario-trabajador' },
+        tipo: 'INCREMENTO_COTIZACION',
+        titulo: 'Incremento de precio aprobado',
+        entidadRelacionada: 'COTIZACION',
+        idEntidadRelacionada: 'cotizacion-1',
+        leida: false,
       }),
     );
+  });
+
+  it('rechaza aprobar si el precio de la cotización cambió desde la solicitud', async () => {
+    incrementoRepo.findOne.mockResolvedValue(incrementoPendiente);
+    incrementoMgrRepo.findOne.mockResolvedValue({ ...incrementoPendiente });
+    incrementoMgrRepo.save.mockImplementation(async (entity: unknown) => entity);
+    cotizacionMgrRepo.findOne.mockResolvedValue({
+      ...cotizacionAceptada,
+      precioTotal: '120.00',
+      precioManoObra: '100.00',
+    });
+
+    await expect(
+      service.responderIncremento(
+        crearUsuario({ idUsuario: 'cliente-1', rolActivo: Rol.CLIENTE }),
+        'incremento-1',
+        { decision: 'APROBADO' },
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(cotizacionMgrRepo.save).not.toHaveBeenCalled();
+    expect(servicioMgrRepo.save).not.toHaveBeenCalled();
   });
 
   it('al rechazar no modifica el precio de la cotización ni del servicio', async () => {
@@ -324,7 +371,13 @@ describe('QuotationsService - Incrementos de precio (CU-03)', () => {
     expect(cotizacionMgrRepo.save).not.toHaveBeenCalled();
     expect(servicioMgrRepo.save).not.toHaveBeenCalled();
     expect(resultado).toMatchObject({ estado: 'RECHAZADO' });
-    expect(notificacionMgrRepo.save).toHaveBeenCalled();
+    expect(notificacionMgrRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tipo: 'INCREMENTO_COTIZACION',
+        titulo: 'Incremento de precio rechazado',
+        mensaje: expect.stringContaining('no cambia'),
+      }),
+    );
   });
 
   it('CU-02: aceptar una cotización la deja ACEPTADA y contrata la solicitud', async () => {
@@ -381,5 +434,47 @@ describe('QuotationsService - Incrementos de precio (CU-03)', () => {
         { decision: 'ACEPTADA' },
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('un cliente ajeno no puede listar los incrementos de la solicitud', async () => {
+    solicitudRepo.findOne.mockResolvedValue({
+      idSolicitud: 'solicitud-1',
+      cliente: { idUsuario: 'cliente-1' },
+    });
+    perfilRepo.findOne.mockResolvedValue(null);
+
+    await expect(
+      service.listarIncrementos(
+        crearUsuario({ idUsuario: 'otro-cliente', rolActivo: Rol.CLIENTE }),
+        'solicitud-1',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('un trabajador solo lista los incrementos de sus propias cotizaciones', async () => {
+    solicitudRepo.findOne.mockResolvedValue({
+      idSolicitud: 'solicitud-1',
+      cliente: { idUsuario: 'cliente-1' },
+    });
+    perfilRepo.findOne.mockResolvedValue({ idPerfil: 'perfil-1' });
+
+    const qb = {
+      innerJoinAndSelect: jest.fn().mockReturnThis(),
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([]),
+    };
+    incrementoRepo.createQueryBuilder.mockReturnValue(qb);
+
+    await service.listarIncrementos(
+      crearUsuario({ idUsuario: 'usuario-trabajador', rolActivo: Rol.TRABAJADOR }),
+      'solicitud-1',
+    );
+
+    expect(qb.andWhere).toHaveBeenCalledWith('perfil.id_perfil = :idPerfil', {
+      idPerfil: 'perfil-1',
+    });
   });
 });

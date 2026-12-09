@@ -734,6 +734,19 @@ export class QuotationsService {
           );
         }
 
+        // Salvaguarda: el precio base del incremento debe coincidir con el
+        // precio actual de la cotización. Si cambió, aplicar el monto rompería
+        // la invariante `precio_total = precio_mano_obra + precio_materiales`.
+        const precioActualCotizacion = Number(cotizacion.precioTotal);
+        if (
+          Math.round(precioActualCotizacion * 100) !==
+          Math.round(precioAnterior * 100)
+        ) {
+          throw new ConflictException(
+            'El precio de la cotización cambió desde que se solicitó el incremento; no se puede aplicar.',
+          );
+        }
+
         // La restricción `chk_cotizacion_precios` exige que
         // precio_total = precio_mano_obra + precio_materiales, por lo que el
         // incremento se incorpora a la mano de obra y se actualiza el total.
