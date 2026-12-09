@@ -1,6 +1,6 @@
 
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import {
   FormBuilder,
   ReactiveFormsModule,
@@ -16,6 +16,7 @@ import {
 
 import { CrearCotizacionPayload } from '../../core/models/quotations.models';
 import { ReprogramacionVisitaItem, VisitaPreviaItem } from '../../core/models/visits.models';
+import { AuthService } from '../../core/services/auth.service';
 import { QuotationsService } from '../../core/services/quotations.service';
 import { RequestsService } from '../../core/services/requests.service';
 import { VisitsService } from '../../core/services/visits.service';
@@ -33,6 +34,9 @@ export class WorkerRequestsComponent implements OnInit {
   protected readonly requestsService = inject(RequestsService);
   private readonly quotationsService = inject(QuotationsService);
   private readonly visitsService = inject(VisitsService);
+  private readonly authService = inject(AuthService);
+
+  protected readonly usuarioId = computed(() => this.authService.usuario()?.id ?? null);
 
   protected readonly categorias = signal<CategoriaServicioItem[]>([]);
   protected readonly zonas = signal<ZonaItem[]>([]);
@@ -287,6 +291,14 @@ export class WorkerRequestsComponent implements OnInit {
   }
   protected puedeSolicitarReprogramacion(visita: VisitaPreviaItem): boolean {
     return ['SOLICITADA', 'ACEPTADA'].includes(visita.estado) && !this.reprogramacionPendiente(visita);
+  }
+  protected esSolicitanteVisita(visita: VisitaPreviaItem): boolean {
+    const usuarioId = this.usuarioId();
+    return !!usuarioId && visita.solicitante?.idUsuario === usuarioId;
+  }
+  protected esSolicitanteReprogramacion(reprogramacion: ReprogramacionVisitaItem): boolean {
+    const usuarioId = this.usuarioId();
+    return !!usuarioId && reprogramacion.solicitante?.idUsuario === usuarioId;
   }
 
   protected abrirWhatsapp(solicitud: SolicitudServicioItem): void {

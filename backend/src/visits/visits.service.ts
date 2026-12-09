@@ -1,6 +1,6 @@
 ﻿import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Rol } from '../common/enums/rol.enum';
 import { Cotizacion } from '../entities/cotizacion.entity';
 import { DisponibilidadTrabajador } from '../entities/disponibilidad-trabajador.entity';
@@ -17,10 +17,19 @@ import { CrearVisitaPreviaDto } from './dto/crear-visita-previa.dto';
 import { ResponderReprogramacionVisitaDto } from './dto/responder-reprogramacion-visita.dto';
 import { ResponderVisitaPreviaDto } from './dto/responder-visita-previa.dto';
 import { SolicitarReprogramacionVisitaDto } from './dto/solicitar-reprogramacion-visita.dto';
+import {
+  DURACION_VISITA_DEFECTO_MIN,
+  ESTADOS_SERVICIO_EN_AGENDA,
+  ESTADOS_VISITA_EN_AGENDA,
+  calcularHoraFin,
+  diaSemanaLaboral,
+  finEfectivoParaSolape,
+  intervalosSolapan,
+  validarRangoHorario,
+} from './visits.utils';
 
 const ESTADOS_SOLICITUD_VISITA = ['ACTIVA', 'EN_COTIZACION', 'CONTRATADA', 'PROGRAMADA'];
 const ESTADOS_VISITA_REPROGRAMABLE = ['SOLICITADA', 'ACEPTADA'];
-const DURACION_VISITA_DEFECTO_MIN = 60;
 
 const TRANSICIONES_VISITA: Record<string, string[]> = {
   SOLICITADA: ['ACEPTADA', 'RECHAZADA', 'CANCELADA'],
@@ -34,7 +43,6 @@ export class VisitsService {
     @InjectRepository(SolicitudServicio) private readonly solicitudRepo: Repository<SolicitudServicio>,
     @InjectRepository(PerfilTrabajador) private readonly perfilRepo: Repository<PerfilTrabajador>,
     @InjectDataSource() private readonly dataSource: DataSource,
-    @InjectRepository(Cotizacion) private readonly cotizacionRepo: Repository<Cotizacion>,
   ) {}
 
   async crear(usuario: Usuario, dto: CrearVisitaPreviaDto) {
@@ -49,13 +57,16 @@ export class VisitsService {
 
     if (usuario.rolActivo === Rol.TRABAJADOR) {
       perfil = await this.perfilRepo.findOne({ where: { usuario: { idUsuario: usuario.idUsuario } }, relations: { usuario: true } });
-      if (!perfil || perfil.estadoValidacion !== 'APROBADO') throw new ForbiddenException('Necesitas un perfil de trabajador aprobado.');
+      if (!perfil || perfil.estadoValidacion !== 'APROBADO') {
+        throw new ForbiddenException('Necesitas un perfil de trabajador aprobado.');
+      }
       if (dto.idPerfil && dto.idPerfil !== perfil.idPerfil) throw new ForbiddenException('No puedes registrar visitas para otro perfil.');
     } else if (usuario.rolActivo === Rol.CLIENTE) {
       if (!esCliente) throw new ForbiddenException('Solo el cliente propietario puede solicitar la visita.');
       if (dto.idPerfil) {
         perfil = await this.perfilRepo.findOne({ where: { idPerfil: dto.idPerfil }, relations: { usuario: true } });
         if (!perfil) throw new NotFoundException('Perfil de trabajador no encontrado.');
+        this.asegurarPerfilAprobado(perfil);
       }
     } else {
       throw new ForbiddenException('Rol no autorizado para crear visitas previas.');
@@ -64,23 +75,40 @@ export class VisitsService {
     const fecha = this.normalizarFecha(dto.fechaPropuesta);
     const hora = this.normalizarHora(dto.horaPropuesta);
     this.validarFechaFutura(fecha, hora);
-    const horaFin = this.sumarMinutosHora(hora, DURACION_VISITA_DEFECTO_MIN);
+    const horaFin = calcularHoraFin(hora, DURACION_VISITA_DEFECTO_MIN);
 
-    const visita = this.visitaRepo.create({
-      solicitud,
-      perfil,
-      usuarioSolicitante: usuario,
-      usuarioRespuesta: null,
-      fechaPropuesta: fecha,
-      horaPropuesta: hora,
-      horaFinPropuesta: horaFin,
-      fechaConfirmada: null,
-      horaConfirmada: null,
-      horaFinConfirmada: null,
-      estado: 'SOLICITADA',
-      resultado: dto.resultado?.trim() || null,
-    });
     const guardada = await this.dataSource.transaction(async (manager) => {
+      if (perfil) {
+        const perfilBloqueado = await manager.getRepository(PerfilTrabajador).findOne({
+          where: { idPerfil: perfil.idPerfil },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!perfilBloqueado) throw new NotFoundException('Perfil de trabajador no encontrado.');
+        this.asegurarPerfilAprobado(perfilBloqueado);
+        await this.validarAgendaTrabajador(
+          manager,
+          perfilBloqueado.idPerfil,
+          perfil.usuario.idUsuario,
+          fecha,
+          hora,
+          horaFin,
+        );
+      }
+
+      const visita = manager.getRepository(VisitaPrevia).create({
+        solicitud,
+        perfil,
+        usuarioSolicitante: usuario,
+        usuarioRespuesta: null,
+        fechaPropuesta: fecha,
+        horaPropuesta: hora,
+        horaFinPropuesta: horaFin,
+        fechaConfirmada: null,
+        horaConfirmada: null,
+        horaFinConfirmada: null,
+        estado: 'SOLICITADA',
+        resultado: dto.resultado?.trim() || null,
+      });
       const nueva = await manager.getRepository(VisitaPrevia).save(visita);
 
       await manager.getRepository(HistorialSolicitud).save(
@@ -170,73 +198,117 @@ export class VisitsService {
   }
 
   async responder(usuario: Usuario, idVisita: string, dto: ResponderVisitaPreviaDto) {
-    const visita = await this.visitaRepo.findOne({
-      where: { idVisita },
-      relations: { solicitud: { cliente: true }, perfil: { usuario: true }, usuarioSolicitante: true },
-    });
-    if (!visita) throw new NotFoundException('Visita previa no encontrada.');
-    if (['REALIZADA', 'NO_REALIZADA', 'CANCELADA', 'RECHAZADA'].includes(visita.estado)) {
-      throw new BadRequestException('La visita ya no puede modificarse.');
-    }
-
-    const esCliente = visita.solicitud.cliente.idUsuario === usuario.idUsuario;
-    const perfilActor = await this.perfilRepo.findOne({ where: { usuario: { idUsuario: usuario.idUsuario } } });
-    let esTrabajador = visita.perfil?.usuario?.idUsuario === usuario.idUsuario;
-
-    if (!esTrabajador && perfilActor && !visita.perfil) {
-      const cotizada = await this.cotizacionRepo.findOne({
-        where: {
-          solicitud: { idSolicitud: visita.solicitud.idSolicitud } as any,
-          perfil: { idPerfil: perfilActor.idPerfil } as any,
-          estado: 'ACEPTADA',
-        },
-      });
-      if (cotizada) {
-        esTrabajador = true;
-        visita.perfil = perfilActor;
+    return this.dataSource.transaction(async (manager) => {
+      // La visita se bloquea antes de cualquier decisión para evitar carreras
+      // entre aceptar, rechazar, cancelar y reprogramar la misma fila.
+      const visita = await this.obtenerVisitaParaActualizacion(manager, idVisita);
+      if (['REALIZADA', 'NO_REALIZADA', 'CANCELADA', 'RECHAZADA'].includes(visita.estado)) {
+        throw new BadRequestException('La visita ya no puede modificarse.');
       }
-    }
 
-    if (!esCliente && !esTrabajador && ![Rol.ADMIN, Rol.SUPERADMIN].includes(usuario.rolActivo)) {
-      throw new ForbiddenException('No tienes permiso para responder esta visita.');
-    }
+      const esCliente = visita.solicitud.cliente.idUsuario === usuario.idUsuario;
+      const esCreador = visita.usuarioSolicitante.idUsuario === usuario.idUsuario;
+      const perfilActor = await manager.getRepository(PerfilTrabajador).findOne({
+        where: { usuario: { idUsuario: usuario.idUsuario } },
+        relations: { usuario: true },
+      });
+      let esTrabajador = visita.perfil?.usuario?.idUsuario === usuario.idUsuario;
+      let asignacionNueva = false;
+      let perfilParaAsignar: PerfilTrabajador | null = visita.perfil ?? null;
 
-    const transicionesPermitidas = TRANSICIONES_VISITA[visita.estado] ?? [];
-    if (dto.estado === visita.estado || !transicionesPermitidas.includes(dto.estado)) {
-      throw new BadRequestException('Transición de estado de visita no permitida.');
-    }
-    if (
-      ['REALIZADA', 'NO_REALIZADA'].includes(dto.estado) &&
-      !esTrabajador &&
-      ![Rol.ADMIN, Rol.SUPERADMIN].includes(usuario.rolActivo)
-    ) {
-      throw new ForbiddenException('Solo el trabajador puede finalizar la visita.');
-    }
+      if (!esTrabajador && perfilActor && !visita.perfil) {
+        const cotizada = await manager.getRepository(Cotizacion).findOne({
+          where: {
+            solicitud: { idSolicitud: visita.solicitud.idSolicitud } as any,
+            perfil: { idPerfil: perfilActor.idPerfil } as any,
+            estado: 'ACEPTADA',
+          },
+        });
+        if (cotizada) {
+          this.asegurarPerfilAprobado(perfilActor);
+          esTrabajador = true;
+          asignacionNueva = true;
+          perfilParaAsignar = perfilActor;
+        }
+      }
 
-    const estadoAnterior = visita.estado;
-    visita.estado = dto.estado;
-    visita.usuarioRespuesta = usuario;
+      if (!esCliente && !esTrabajador && ![Rol.ADMIN, Rol.SUPERADMIN].includes(usuario.rolActivo)) {
+        throw new ForbiddenException('No tienes permiso para responder esta visita.');
+      }
+      if (esCreador && ['ACEPTADA', 'RECHAZADA'].includes(dto.estado)) {
+        throw new ForbiddenException('No puedes aceptar ni rechazar una visita que tú mismo solicitaste.');
+      }
 
-    if (dto.fechaConfirmada) {
-      const fechaConfirmada = this.normalizarFecha(dto.fechaConfirmada);
-      this.validarFechaFutura(
-        fechaConfirmada,
-        dto.horaConfirmada ? this.normalizarHora(dto.horaConfirmada) : visita.horaPropuesta,
-      );
-      visita.fechaConfirmada = fechaConfirmada;
-    }
-    if (dto.horaConfirmada) visita.horaConfirmada = this.normalizarHora(dto.horaConfirmada);
-    if (dto.resultado?.trim()) visita.resultado = dto.resultado.trim();
-    if (dto.estado === 'ACEPTADA') {
-      visita.fechaConfirmada = visita.fechaConfirmada ?? visita.fechaPropuesta;
-      visita.horaConfirmada = visita.horaConfirmada ?? visita.horaPropuesta;
-      visita.horaFinConfirmada = visita.horaFinConfirmada ?? visita.horaFinPropuesta ?? this.sumarMinutosHora(visita.horaConfirmada, DURACION_VISITA_DEFECTO_MIN);
-    }
-    if ((visita.fechaConfirmada && !visita.horaConfirmada) || (!visita.fechaConfirmada && visita.horaConfirmada)) {
-      throw new BadRequestException('Fecha y hora confirmada deben enviarse juntas.');
-    }
+      const transicionesPermitidas = TRANSICIONES_VISITA[visita.estado] ?? [];
+      if (dto.estado === visita.estado || !transicionesPermitidas.includes(dto.estado)) {
+        throw new BadRequestException('Transición de estado de visita no permitida.');
+      }
+      if (
+        ['REALIZADA', 'NO_REALIZADA'].includes(dto.estado) &&
+        !esTrabajador &&
+        ![Rol.ADMIN, Rol.SUPERADMIN].includes(usuario.rolActivo)
+      ) {
+        throw new ForbiddenException('Solo el trabajador puede finalizar la visita.');
+      }
 
-    const guardada = await this.dataSource.transaction(async (manager) => {
+      const estadoAnterior = visita.estado;
+      let perfilValidado: PerfilTrabajador | null = null;
+
+      if (dto.estado === 'ACEPTADA') {
+        const fechaConfirmada = dto.fechaConfirmada
+          ? this.normalizarFecha(dto.fechaConfirmada)
+          : (visita.fechaConfirmada ?? visita.fechaPropuesta);
+        const horaConfirmada = dto.horaConfirmada
+          ? this.normalizarHora(dto.horaConfirmada)
+          : (visita.horaConfirmada ?? visita.horaPropuesta);
+        this.validarFechaFutura(fechaConfirmada, horaConfirmada);
+
+        const horaFinConfirmada = dto.horaConfirmada
+          ? calcularHoraFin(horaConfirmada, DURACION_VISITA_DEFECTO_MIN)
+          : (visita.horaFinConfirmada ??
+              visita.horaFinPropuesta ??
+              calcularHoraFin(horaConfirmada, DURACION_VISITA_DEFECTO_MIN));
+        validarRangoHorario(horaConfirmada, horaFinConfirmada);
+
+        // La agenda se valida siempre que la visita quede asociada a un perfil,
+        // aunque la asignación ya existiera y aunque el cliente solo confirme.
+        if (perfilParaAsignar) {
+          const perfilBloqueado = await manager.getRepository(PerfilTrabajador).findOne({
+            where: { idPerfil: perfilParaAsignar.idPerfil },
+            relations: { usuario: true },
+            lock: { mode: 'pessimistic_write' },
+          });
+          if (!perfilBloqueado) throw new NotFoundException('Perfil de trabajador no encontrado.');
+          this.asegurarPerfilAprobado(perfilBloqueado);
+          await this.validarAgendaTrabajador(
+            manager,
+            perfilBloqueado.idPerfil,
+            perfilBloqueado.usuario.idUsuario,
+            fechaConfirmada,
+            horaConfirmada,
+            horaFinConfirmada,
+            visita.idVisita,
+          );
+          perfilValidado = perfilBloqueado;
+        }
+
+        visita.fechaConfirmada = fechaConfirmada;
+        visita.horaConfirmada = horaConfirmada;
+        visita.horaFinConfirmada = horaFinConfirmada;
+      }
+
+      visita.estado = dto.estado;
+      visita.usuarioRespuesta = usuario;
+      if (dto.resultado?.trim()) visita.resultado = dto.resultado.trim();
+
+      // D5: la asignación derivada de una cotización aceptada solo se persiste
+      // cuando la respuesta es ACEPTADA. Rechazar/cancelar no asigna al trabajador.
+      if (perfilValidado) {
+        visita.perfil = perfilValidado;
+      } else if (asignacionNueva) {
+        visita.perfil = null;
+      }
+
       if (['CANCELADA', 'RECHAZADA', 'REALIZADA', 'NO_REALIZADA'].includes(dto.estado)) {
         await this.cancelarPendientesReprogramacion(manager, visita, usuario, `VISITA_${dto.estado}`);
       }
@@ -280,9 +352,7 @@ export class VisitsService {
       }
 
       return actualizada;
-    });
-
-    return this.serializar(guardada);
+    }).then((guardada) => this.serializar(guardada));
   }
 
   private normalizarFecha(value: string): string {
@@ -300,7 +370,7 @@ export class VisitsService {
     return fecha;
   }
   private normalizarHora(value: string): string {
-    const m = value.match(/^([01]\d|2[0-3]):([0-5]\d)/);
+    const m = value.match(/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/);
     if (!m) throw new BadRequestException('Hora inválida.');
     return `${m[1]}:${m[2]}:00`;
   }
@@ -356,8 +426,10 @@ export class VisitsService {
   async solicitarReprogramacion(usuario: Usuario, idVisita: string, dto: SolicitarReprogramacionVisitaDto) {
     const fechaPropuesta = this.normalizarFecha(dto.fechaPropuesta);
     const horaInicioPropuesta = this.normalizarHora(dto.horaInicioPropuesta);
-    const horaFinPropuesta = dto.horaFinPropuesta ? this.normalizarHora(dto.horaFinPropuesta) : this.sumarMinutosHora(horaInicioPropuesta, DURACION_VISITA_DEFECTO_MIN);
-    if (horaFinPropuesta <= horaInicioPropuesta) throw new BadRequestException('La hora de finalización debe ser posterior a la hora de inicio.');
+    const horaFinPropuesta = dto.horaFinPropuesta
+      ? this.normalizarHora(dto.horaFinPropuesta)
+      : calcularHoraFin(horaInicioPropuesta, DURACION_VISITA_DEFECTO_MIN);
+    validarRangoHorario(horaInicioPropuesta, horaFinPropuesta);
     this.validarFechaFutura(fechaPropuesta, horaInicioPropuesta);
     const motivo = dto.motivo.trim();
     if (!motivo) throw new BadRequestException('El motivo del cambio es obligatorio.');
@@ -368,14 +440,37 @@ export class VisitsService {
         throw new BadRequestException('No puedes reprogramar esta visita en su estado actual.');
       }
 
+      // D4: si la visita no tiene trabajador asignado, el trabajador no puede
+      // reprogramar. La asignación solo ocurre por aceptación de cotización.
+      if (!visita.perfil && usuario.rolActivo === Rol.TRABAJADOR) {
+        throw new BadRequestException(
+          'La visita aún no tiene un trabajador asignado; no puedes reprogramarla.',
+        );
+      }
+
       const { esCliente, esTrabajador, perfil } = await this.resolverParticipacion(manager, usuario, visita);
       if (!esCliente && !esTrabajador) throw new ForbiddenException('No tienes permiso para reprogramar esta visita.');
       if (!perfil) throw new BadRequestException('No se puede reprogramar: primero debe existir un trabajador asignado a la visita.');
+      this.asegurarPerfilAprobado(perfil);
 
       const pendiente = await manager.getRepository(ReprogramacionVisita).findOne({ where: { visita: { idVisita } as any, estado: 'PENDIENTE' } });
       if (pendiente) throw new ConflictException('Ya existe una propuesta de reprogramación pendiente para esta visita.');
 
-      await this.validarDisponibilidadReprogramacion(manager, perfil, fechaPropuesta, horaInicioPropuesta, horaFinPropuesta, visita.idVisita);
+      const perfilBloqueado = await manager.getRepository(PerfilTrabajador).findOne({
+        where: { idPerfil: perfil.idPerfil },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!perfilBloqueado) throw new NotFoundException('Perfil de trabajador no encontrado.');
+      this.asegurarPerfilAprobado(perfilBloqueado);
+      await this.validarAgendaTrabajador(
+        manager,
+        perfilBloqueado.idPerfil,
+        perfil.usuario.idUsuario,
+        fechaPropuesta,
+        horaInicioPropuesta,
+        horaFinPropuesta,
+        visita.idVisita,
+      );
 
       const anterior = this.obtenerHorarioActual(visita);
       const propuesta = manager.getRepository(ReprogramacionVisita).create({
@@ -394,7 +489,21 @@ export class VisitsService {
         fechaRespuesta: null,
         motivoRespuesta: null,
       });
-      const guardada = await manager.getRepository(ReprogramacionVisita).save(propuesta);
+      let guardada: ReprogramacionVisita;
+      try {
+        guardada = await manager.getRepository(ReprogramacionVisita).save(propuesta);
+      } catch (error) {
+        // Carrera entre dos solicitudes simultáneas: ambas superan la
+        // comprobación previa y el índice único parcial rechaza la segunda.
+        // Solo se traduce esa violación concreta; el resto de errores de BD
+        // deben propagarse sin ocultarse.
+        if (this.esPropuestaPendienteDuplicada(error)) {
+          throw new ConflictException(
+            'Ya existe una propuesta de reprogramación pendiente para esta visita.',
+          );
+        }
+        throw error;
+      }
 
       await this.registrarEvento(manager, {
         idSolicitud: visita.solicitud.idSolicitud,
@@ -425,13 +534,17 @@ export class VisitsService {
 
   async responderReprogramacion(usuario: Usuario, idVisita: string, idReprogramacion: string, dto: ResponderReprogramacionVisitaDto) {
     return this.dataSource.transaction(async (manager) => {
+      // Orden de bloqueo unificado: visita -> propuesta -> perfil, para que
+      // responder/cancelar/reprogramar no se bloqueen mutuamente en distinto orden.
+      const visita = await this.obtenerVisitaParaActualizacion(manager, idVisita);
       const propuesta = await this.obtenerPropuestaParaActualizacion(manager, idVisita, idReprogramacion);
       if (propuesta.estado !== 'PENDIENTE') throw new BadRequestException('La propuesta ya fue respondida o no está pendiente.');
 
-      const visita = await this.obtenerVisitaParaActualizacion(manager, idVisita);
       if (!ESTADOS_VISITA_REPROGRAMABLE.includes(visita.estado)) throw new BadRequestException('No puedes responder esta propuesta en el estado actual de la visita.');
 
-      const { esCliente, esTrabajador, perfil } = await this.resolverParticipacion(manager, usuario, visita);
+      const participacion = await this.resolverParticipacion(manager, usuario, visita);
+      const { esCliente, esTrabajador } = participacion;
+      const perfil = participacion.perfil;
       if (!esCliente && !esTrabajador) throw new ForbiddenException('No tienes permiso para responder esta propuesta.');
       if (propuesta.usuarioSolicitante.idUsuario === usuario.idUsuario) throw new ForbiddenException('No puedes aceptar tu propia propuesta.');
       const esContraparte = (propuesta.rolSolicitante === 'CLIENTE' && esTrabajador) || (propuesta.rolSolicitante === 'TRABAJADOR' && esCliente);
@@ -465,40 +578,41 @@ export class VisitsService {
         return this.serializarReprogramacion(guardada);
       }
 
-      if (!perfil) throw new BadRequestException('No se puede reprogramar: primero debe existir un trabajador asignado a la visita.');
-      try {
-        await this.validarDisponibilidadReprogramacion(manager, perfil, propuesta.fechaPropuesta, propuesta.horaInicioPropuesta, propuesta.horaFinPropuesta, visita.idVisita);
-      } catch (error) {
-        if (error instanceof BadRequestException || error instanceof ConflictException) {
-          propuesta.estado = 'RECHAZADA';
-          propuesta.motivoRespuesta = error.message;
-          const guardada = await manager.getRepository(ReprogramacionVisita).save(propuesta);
-          await this.registrarEvento(manager, {
-            idSolicitud: visita.solicitud.idSolicitud,
-            idUsuario: usuario.idUsuario,
-            tipoEvento: 'REPROGRAMACION_RECHAZADA_CONFLICTO',
-            estado: visita.estado,
-            accion: 'REPROGRAMACION_RECHAZADA_CONFLICTO',
-            entidad: 'reprogramaciones_visita',
-            idEntidad: guardada.idReprogramacion,
-            detalle: { idVisita, idReprogramacion, motivo: error.message },
-          });
-          await this.crearNotificacion(manager, {
-            idUsuario: propuesta.usuarioSolicitante.idUsuario,
-            tipo: 'REPROGRAMACION_VISITA',
-            titulo: 'Reprogramación rechazada por conflicto',
-            mensaje: error.message,
-            entidadRelacionada: 'REPROGRAMACION_VISITA',
-            idEntidadRelacionada: guardada.idReprogramacion,
-          });
-          return this.serializarReprogramacion(guardada);
+      // D4: la reprogramación nunca asigna trabajadores. Si la propuesta la
+      // hizo un trabajador, debe ser exactamente el ya asignado a la visita.
+      if (propuesta.rolSolicitante === 'TRABAJADOR') {
+        const idUsuarioAsignado = visita.perfil?.usuario?.idUsuario;
+        if (!idUsuarioAsignado || propuesta.usuarioSolicitante.idUsuario !== idUsuarioAsignado) {
+          throw new BadRequestException(
+            'La propuesta de reprogramación no corresponde al trabajador asignado a la visita.',
+          );
         }
-        throw error;
       }
+
+      if (!perfil) throw new BadRequestException('No se puede reprogramar: primero debe existir un trabajador asignado a la visita.');
+      this.asegurarPerfilAprobado(perfil);
+      validarRangoHorario(propuesta.horaInicioPropuesta, propuesta.horaFinPropuesta);
+
+      const perfilBloqueado = await manager.getRepository(PerfilTrabajador).findOne({
+        where: { idPerfil: perfil.idPerfil },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!perfilBloqueado) throw new NotFoundException('Perfil de trabajador no encontrado.');
+      this.asegurarPerfilAprobado(perfilBloqueado);
+      await this.validarAgendaTrabajador(
+        manager,
+        perfilBloqueado.idPerfil,
+        perfil.usuario.idUsuario,
+        propuesta.fechaPropuesta,
+        propuesta.horaInicioPropuesta,
+        propuesta.horaFinPropuesta,
+        visita.idVisita,
+      );
 
       propuesta.estado = 'ACEPTADA';
       const guardada = await manager.getRepository(ReprogramacionVisita).save(propuesta);
 
+      // La reprogramación solo actualiza horarios; no modifica la asignación.
       visita.fechaPropuesta = propuesta.fechaPropuesta;
       visita.horaPropuesta = propuesta.horaInicioPropuesta;
       visita.horaFinPropuesta = propuesta.horaFinPropuesta;
@@ -539,13 +653,13 @@ export class VisitsService {
 
   async cancelarReprogramacion(usuario: Usuario, idVisita: string, idReprogramacion: string) {
     return this.dataSource.transaction(async (manager) => {
+      const visita = await this.obtenerVisitaParaActualizacion(manager, idVisita);
       const propuesta = await this.obtenerPropuestaParaActualizacion(manager, idVisita, idReprogramacion);
       if (propuesta.estado !== 'PENDIENTE') throw new BadRequestException('La propuesta ya fue respondida o no está pendiente.');
       if (propuesta.usuarioSolicitante.idUsuario !== usuario.idUsuario) {
         throw new ForbiddenException('Solo el solicitante puede cancelar la propuesta.');
       }
 
-      const visita = await this.obtenerVisitaParaActualizacion(manager, idVisita);
       propuesta.estado = 'CANCELADA';
       propuesta.usuarioRespuesta = { idUsuario: usuario.idUsuario } as Usuario;
       propuesta.fechaRespuesta = new Date();
@@ -608,23 +722,21 @@ export class VisitsService {
     return propuesta;
   }
 
-  private async resolverParticipacion(manager: EntityManager, usuario: Usuario, visita: VisitaPrevia) {
+  private async resolverParticipacion(_manager: EntityManager, usuario: Usuario, visita: VisitaPrevia) {
+    // La asignación de trabajador proviene del flujo de cotizaciones; una
+    // reprogramación nunca asigna perfil. Solo se considera trabajador al
+    // usuario que ya está asignado a la visita (regla D4).
     const esCliente = visita.solicitud.cliente.idUsuario === usuario.idUsuario;
-    const perfil = visita.perfil ?? await manager.getRepository(PerfilTrabajador).findOne({ where: { usuario: { idUsuario: usuario.idUsuario } }, relations: { usuario: true } });
-    let esTrabajador = visita.perfil?.usuario?.idUsuario === usuario.idUsuario;
-    if (!esTrabajador && perfil && !visita.perfil) {
-      const cotizada = await manager.getRepository(Cotizacion).findOne({
-        where: { solicitud: { idSolicitud: visita.solicitud.idSolicitud } as any, perfil: { idPerfil: perfil.idPerfil } as any, estado: 'ACEPTADA' },
-      });
-      if (cotizada) { esTrabajador = true; visita.perfil = perfil; }
-    }
-    return { esCliente, esTrabajador, perfil: visita.perfil ?? perfil };
+    const esTrabajador = visita.perfil?.usuario?.idUsuario === usuario.idUsuario;
+    return { esCliente, esTrabajador, perfil: visita.perfil ?? null };
   }
 
   private obtenerHorarioActual(visita: VisitaPrevia) {
     const fecha = visita.fechaConfirmada ?? visita.fechaPropuesta;
     const horaInicio = visita.horaConfirmada ?? visita.horaPropuesta;
-    const horaFin = visita.horaFinConfirmada ?? visita.horaFinPropuesta ?? this.sumarMinutosHora(horaInicio, DURACION_VISITA_DEFECTO_MIN);
+    // Se conserva el fin real (puede ser null en filas legadas). No se inventa
+    // ni se persiste un fin que la visita no tenía registrado.
+    const horaFin = visita.horaFinConfirmada ?? visita.horaFinPropuesta ?? null;
     return { fecha, horaInicio, horaFin };
   }
 
@@ -652,27 +764,73 @@ export class VisitsService {
     }
   }
 
-  private async validarDisponibilidadReprogramacion(manager: EntityManager, perfil: PerfilTrabajador, fecha: string, inicio: string, fin: string, excluirVisitaId: string) {
-    const dia = new Date(`${fecha}T00:00:00`).getUTCDay();
+  private esPropuestaPendienteDuplicada(error: unknown): boolean {
+    const candidato = error as
+      | {
+          driverError?: { code?: string; constraint?: string };
+          code?: string;
+          constraint?: string;
+        }
+      | null
+      | undefined;
+    const codigo = candidato?.driverError?.code ?? candidato?.code;
+    const restriccion = candidato?.driverError?.constraint ?? candidato?.constraint;
+    return (
+      codigo === '23505' &&
+      restriccion === 'uq_reprogramacion_pendiente_visita'
+    );
+  }
+
+  private asegurarPerfilAprobado(perfil: PerfilTrabajador, mensaje = 'El trabajador debe tener un perfil aprobado para recibir visitas.') {
+    if (perfil.estadoValidacion !== 'APROBADO') throw new BadRequestException(mensaje);
+  }
+
+  private async validarAgendaTrabajador(
+    manager: EntityManager,
+    idPerfil: string,
+    idUsuarioTrabajador: string,
+    fecha: string,
+    inicio: string,
+    fin: string,
+    excluirVisitaId?: string,
+  ) {
+    const dia = diaSemanaLaboral(fecha);
+    const inicioNormalizado = inicio.slice(0, 8);
+    const finNormalizado = fin.slice(0, 8);
     const disponibilidades = await manager.getRepository(DisponibilidadTrabajador).find({
-      where: { perfil: { idPerfil: perfil.idPerfil } as any, disponible: true },
+      where: { perfil: { idPerfil } as any, disponible: true },
     });
-    if (disponibilidades.length) {
-      const ok = disponibilidades.some((d) => Number(d.diaSemana) === dia && d.horaInicio.slice(0,8) <= inicio && d.horaFin.slice(0,8) >= fin);
-      if (!ok) throw new BadRequestException('El horario propuesto no está dentro de la disponibilidad del trabajador.');
+    if (!disponibilidades.length) {
+      throw new BadRequestException('El trabajador aún no ha configurado su disponibilidad. Debe registrar su agenda antes de agendar visitas.');
+    }
+    const delDia = disponibilidades.filter((d) => Number(d.diaSemana) === dia);
+    if (!delDia.length) {
+      throw new BadRequestException('El trabajador no tiene disponibilidad configurada para el día de la visita.');
+    }
+    const dentroDeAgenda = delDia.some(
+      (d) => d.horaInicio.slice(0, 8) <= inicioNormalizado && d.horaFin.slice(0, 8) >= finNormalizado,
+    );
+    if (!dentroDeAgenda) {
+      throw new BadRequestException('El horario propuesto no está dentro de la disponibilidad del trabajador.');
     }
 
-    const visitas = await manager.getRepository(VisitaPrevia).createQueryBuilder('v')
+    const visitasQuery = manager.getRepository(VisitaPrevia).createQueryBuilder('v')
       .leftJoin('v.perfil', 'p')
-      .where('p.id_perfil = :idPerfil', { idPerfil: perfil.idPerfil })
-      .andWhere('v.id_visita <> :excluirVisitaId', { excluirVisitaId })
-      .andWhere('v.estado IN (:...estados)', { estados: ['SOLICITADA', 'ACEPTADA'] })
-      .andWhere('COALESCE(v.fecha_confirmada, v.fecha_propuesta) = :fecha', { fecha })
-      .getMany();
+      .where('p.id_perfil = :idPerfil', { idPerfil })
+      .andWhere('v.estado IN (:...estados)', { estados: [...ESTADOS_VISITA_EN_AGENDA] })
+      .andWhere('COALESCE(v.fecha_confirmada, v.fecha_propuesta) = :fecha', { fecha });
+    if (excluirVisitaId) {
+      visitasQuery.andWhere('v.id_visita <> :excluirVisitaId', { excluirVisitaId });
+    }
+    const visitas = await visitasQuery.getMany();
     for (const v of visitas) {
       const vInicio = (v.horaConfirmada ?? v.horaPropuesta).slice(0, 8);
-      const vFin = (v.horaFinConfirmada ?? v.horaFinPropuesta ?? this.sumarMinutosHora(vInicio, DURACION_VISITA_DEFECTO_MIN)).slice(0, 8);
-      if (this.intervalosSolapan(inicio, fin, vInicio, vFin)) {
+      // El fin inferido se usa solo para comparar solapes; nunca se persiste.
+      const vFin = finEfectivoParaSolape(
+        vInicio,
+        v.horaFinConfirmada ?? v.horaFinPropuesta,
+      ).fin.slice(0, 8);
+      if (intervalosSolapan(inicioNormalizado, finNormalizado, vInicio, vFin)) {
         throw new ConflictException('El horario propuesto se solapa con otra visita previa.');
       }
     }
@@ -680,14 +838,14 @@ export class VisitsService {
     const servicios = await manager.getRepository(ServicioProgramado).createQueryBuilder('s')
       .leftJoin('s.perfil', 'p')
       .leftJoin('p.usuario', 'u')
-      .where('u.id_usuario = :idUsuario', { idUsuario: perfil.usuario.idUsuario })
-      .andWhere('s.estado IN (:...estados)', { estados: ['ACEPTADO', 'EN_PROGRESO', 'PROGRAMADO'] })
+      .where('u.id_usuario = :idUsuario', { idUsuario: idUsuarioTrabajador })
+      .andWhere('s.estado IN (:...estados)', { estados: [...ESTADOS_SERVICIO_EN_AGENDA] })
       .andWhere('s.fechaServicio = :fecha', { fecha })
       .getMany();
     for (const svc of servicios) {
-      const sInicio = (svc.horaInicio || '00:00:00').slice(0, 8);
-      const sFin = (svc.horaFin || this.sumarMinutosHora(sInicio, 60)).slice(0, 8);
-      if (this.intervalosSolapan(inicio, fin, sInicio, sFin)) {
+      const sInicio = svc.horaInicio.slice(0, 8);
+      const sFin = svc.horaFin.slice(0, 8);
+      if (intervalosSolapan(inicioNormalizado, finNormalizado, sInicio, sFin)) {
         throw new ConflictException('El horario propuesto se solapa con un servicio programado.');
       }
     }
@@ -722,19 +880,6 @@ export class VisitsService {
       leida: false,
       fechaLectura: null,
     }));
-  }
-
-  private sumarMinutosHora(hora: string, minutos: number): string {
-    const [h, m] = hora.slice(0, 5).split(':').map(Number);
-    const total = h * 60 + m + minutos;
-    const hh = Math.floor((total % (24 * 60)) / 60).toString().padStart(2, '0');
-    const mm = (total % 60).toString().padStart(2, '0');
-    return `${hh}:${mm}:00`;
-  }
-
-  private intervalosSolapan(aInicio: string, aFin: string, bInicio: string, bFin: string) {
-    const toMin = (t: string) => { const [h, m] = t.slice(0, 5).split(':').map(Number); return h * 60 + m; };
-    return toMin(aInicio) < toMin(bFin) && toMin(bInicio) < toMin(aFin);
   }
 
 }

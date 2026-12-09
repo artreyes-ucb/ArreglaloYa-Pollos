@@ -410,7 +410,7 @@
                   <strong>Reprogramación pendiente</strong>
                   <p>{{ rp.fechaAnterior }} {{ rp.horaInicioAnterior.slice(0,5) }}{{ rp.horaFinAnterior ? '-' + rp.horaFinAnterior.slice(0,5) : '' }} → {{ rp.fechaPropuesta }} {{ rp.horaInicioPropuesta.slice(0,5) }}-{{ rp.horaFinPropuesta.slice(0,5) }}</p>
                   <p><small>Motivo: {{ rp.motivo }}</small></p>
-                  @if (rp.rolSolicitante !== 'CLIENTE') {
+                  @if (!esSolicitanteReprogramacion(rp)) {
                     <div class="quotation-actions">
                       <button type="button" class="btn btn-primary" [disabled]="respuestaReprogramacionId()===rp.idReprogramacion" (click)="responderReprogramacion(v,rp,'ACEPTADA')">Aceptar reprogramación</button>
                       <button type="button" class="btn btn-danger" [disabled]="respuestaReprogramacionId()===rp.idReprogramacion" (click)="responderReprogramacion(v,rp,'RECHAZADA')">Rechazar</button>
@@ -422,8 +422,8 @@
               }
               @if (v.estado === 'SOLICITADA' || v.estado === 'ACEPTADA') {
                 <div class="quotation-actions">
-                  @if (v.estado === 'SOLICITADA') { <button type="button" class="btn btn-primary" [disabled]="guardandoVisita()" (click)="responderVisita(v,'ACEPTADA')">Aceptar</button> }
-                  @if (v.estado === 'SOLICITADA') { <button type="button" class="btn btn-danger" [disabled]="guardandoVisita()" (click)="responderVisita(v,'RECHAZADA')">Rechazar</button> }
+                  @if (v.estado === 'SOLICITADA' && !esSolicitanteVisita(v)) { <button type="button" class="btn btn-primary" [disabled]="guardandoVisita()" (click)="responderVisita(v,'ACEPTADA')">Aceptar</button> }
+                  @if (v.estado === 'SOLICITADA' && !esSolicitanteVisita(v)) { <button type="button" class="btn btn-danger" [disabled]="guardandoVisita()" (click)="responderVisita(v,'RECHAZADA')">Rechazar</button> }
                   <button type="button" class="btn btn-secondary" [disabled]="guardandoVisita()" (click)="responderVisita(v,'CANCELADA')">Cancelar visita</button>
                   @if (!v.trabajador) { <small class="field__hint">Para reprogramar, primero debe existir un trabajador asignado a la visita.</small> }
                   @else if (!reprogramacionPendiente(v)) { <button type="button" class="btn btn-secondary" [disabled]="guardandoReprogramacion()" (click)="iniciarReprogramacion(v)">Reprogramar</button> }

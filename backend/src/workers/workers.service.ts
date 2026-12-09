@@ -19,8 +19,10 @@ import { ValidarPerfilTrabajadorDto } from './dto/validar-perfil-trabajador.dto'
 import { DisponibilidadTrabajador } from '../entities/disponibilidad-trabajador.entity';
 import { ServicioProgramado } from '../entities/servicio-programado.entity';
 import { SolicitudServicio } from '../entities/solicitud-servicio.entity';
+import { VisitaPrevia } from '../entities/visita-previa.entity';
 import { GuardarDisponibilidadDto } from './dto/guardar-disponibilidad.dto';
 import { ProgramarServicioDto } from './dto/programar-servicio.dto';
+import { finEfectivoParaSolape } from '../visits/visits.utils';
 import { NotificationsService } from '../notifications/notifications.service';
 
 const RELACIONES_PERFIL = {
@@ -576,6 +578,38 @@ export class WorkersService {
         throw new BadRequestException(
           'El trabajador ya tiene otro servicio programado en ese horario',
         );
+      }
+
+      // El servicio programado también debe respetar las visitas previas
+      // vigentes del trabajador (solicitadas o aceptadas) en la misma fecha.
+      const visitasPrevias = await manager
+        .getRepository(VisitaPrevia)
+        .createQueryBuilder('visita')
+        .where('visita.id_perfil = :idPerfil', { idPerfil: perfil.idPerfil })
+        .andWhere('visita.estado IN (:...estados)', {
+          estados: ['SOLICITADA', 'ACEPTADA'],
+        })
+        .andWhere(
+          'COALESCE(visita.fecha_confirmada, visita.fecha_propuesta) = :fecha',
+          { fecha: dto.fechaServicio },
+        )
+        .getMany();
+
+      const inicioSolicitado = `${dto.horaInicio}:00`;
+      const finSolicitado = `${dto.horaFin}:00`;
+      for (const visita of visitasPrevias) {
+        const visitaInicio = (visita.horaConfirmada ?? visita.horaPropuesta).slice(0, 8);
+        const visitaFin = finEfectivoParaSolape(
+          visitaInicio,
+          visita.horaFinConfirmada ?? visita.horaFinPropuesta,
+        ).fin.slice(0, 8);
+        const seSolapan =
+          inicioSolicitado < visitaFin && visitaInicio < finSolicitado;
+        if (seSolapan) {
+          throw new BadRequestException(
+            'El trabajador tiene una visita previa en ese horario',
+          );
+        }
       }
 
       const programacionPorSolicitud = await manager
