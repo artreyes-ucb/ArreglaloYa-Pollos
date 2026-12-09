@@ -83,7 +83,7 @@
                 <span [class]="claseTipo(item.tipo)">{{ etiquetaTipo(item.tipo) }}</span>
                 <strong class="notif-item__title">{{ item.titulo }}</strong>
               </div>
-              <span class="notif-item__date">{{ item.fechaEnvio | date: 'dd/MM/yyyy HH:mm' }}</span>
+              <span class="notif-item__date">{{ formatearFecha(item.fechaEnvio) }}</span>
             </div>
 
             <p class="notif-item__msg">{{ item.mensaje }}</p>
