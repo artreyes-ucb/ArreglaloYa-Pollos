@@ -35,10 +35,66 @@ export interface ProgramarServicioPayload {
   horaFin: string;
 }
 
+export interface ServicioTrabajadorPayload {
+  idCategoria: number;
+  nombreServicio: string;
+  descripcion?: string;
+  precioEstimado: number;
+}
+
+export interface ActualizarPerfilTrabajadorPayload {
+  descripcion: string;
+  anosExperiencia: number;
+  documentoIdentidad: string;
+  datosBancarios: string;
+  servicios: ServicioTrabajadorPayload[];
+  zonasIds: number[];
+}
+
+export interface PerfilTrabajador {
+  idPerfil: string;
+  idUsuario: string;
+  descripcion: string | null;
+  anosExperiencia: number;
+  documentoIdentidad: string | null;
+  datosBancarios: string | null;
+  estadoValidacion: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO';
+  fechaValidacion: string | null;
+
+  servicios: {
+    idServicioTrabajador: string;
+    idCategoria: number;
+    categoria: string;
+    nombreServicio: string;
+    descripcion: string | null;
+    precioEstimado: number;
+  }[];
+
+  zonas: {
+    idZona: number;
+    nombre: string;
+  }[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class WorkersService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${environment.apiUrl}/workers`;
+
+    obtenerMiPerfil(): Observable<PerfilTrabajador> {
+    return this.http.get<PerfilTrabajador>(
+      `${this.baseUrl}/me`
+    );
+  }
+
+  actualizarMiPerfil(
+    payload: ActualizarPerfilTrabajadorPayload
+  ): Observable<PerfilTrabajador> {
+    return this.http.patch<PerfilTrabajador>(
+      `${this.baseUrl}/me`,
+      payload
+    );
+  }
 
   obtenerDisponibilidad(): Observable<DisponibilidadTrabajador[]> {
     return this.http.get<DisponibilidadTrabajador[]>(`${this.baseUrl}/me/availability`);
