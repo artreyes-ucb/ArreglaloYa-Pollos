@@ -1,7 +1,7 @@
 ﻿-- ============================================================================
--- MIGRACION 007 - REPROGRAMACION DE VISITAS PREVIAS
+-- MIGRACION 008 - REPROGRAMACION DE VISITAS PREVIAS
 -- Sistema: Arreglalo Ya
--- Requiere migracion 006. No modifica migraciones 001-006.
+-- Requiere migracion 006. Se ejecuta despues de 007. No modifica migraciones 001-007.
 -- PostgreSQL
 -- ============================================================================
 -- Esta migracion es aditiva y no destructiva:
@@ -137,7 +137,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_reprogramacion_pendiente_visita
     WHERE estado = 'PENDIENTE';
 
 -- ============================================================================
--- FIN MIGRACION 007
+-- FIN MIGRACION 008
 -- Reversion (requiere autorizacion; puede afectar datos de reprogramaciones):
 --   DROP TABLE IF EXISTS reprogramaciones_visita;
 --   ALTER TABLE visitas_previas DROP CONSTRAINT IF EXISTS chk_visita_hora_fin_confirmada;

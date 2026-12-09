@@ -90,7 +90,9 @@ ArreglaloYa-Pollos/
 │       ├── 003_block2_agenda.sql
 │       ├── 004_block3_solicitudes_notificaciones.sql
 │       ├── 005_block5_economia_cierre_reclamos.sql
-│       └── 006_block4_cotizaciones_visitas.sql
+│       ├── 006_block4_cotizaciones_visitas.sql
+│       ├── 007_bloque1_sanciones_suspensiones.sql
+│       └── 008_reprogramacion_visitas.sql
 └── README.md
 ```
 
@@ -166,16 +168,18 @@ $psql = "C:\Program Files\PostgreSQL\18\bin\psql.exe"
 # 1. Crear base de datos
 & $psql -U postgres -c "CREATE DATABASE arreglalo_ya_db;"
 
-# 2. Ejecutar esquema base y migraciones en orden obligatorio (01 -> 002 -> 003 -> 004 -> 005 -> 006)
+# 2. Ejecutar esquema base y migraciones en orden obligatorio (01 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 -> 008)
 & $psql -U postgres -d arreglalo_ya_db -f "database\01_init_arreglalo_ya.sql"
 & $psql -U postgres -d arreglalo_ya_db -f "database\migrations\002_block2_perfil_trabajador.sql"
 & $psql -U postgres -d arreglalo_ya_db -f "database\migrations\003_block2_agenda.sql"
 & $psql -U postgres -d arreglalo_ya_db -f "database\migrations\004_block3_solicitudes_notificaciones.sql"
 & $psql -U postgres -d arreglalo_ya_db -f "database\migrations\005_block5_economia_cierre_reclamos.sql"
 & $psql -U postgres -d arreglalo_ya_db -f "database\migrations\006_block4_cotizaciones_visitas.sql"
+& $psql -U postgres -d arreglalo_ya_db -f "database\migrations\007_bloque1_sanciones_suspensiones.sql"
+& $psql -U postgres -d arreglalo_ya_db -f "database\migrations\008_reprogramacion_visitas.sql"
 ```
 
-> **Importante:** La migración `006` depende de la `005` porque ambas extienden `pagos` y `servicios_programados`. Respeta estrictamente el orden anterior.
+> **Importante:** La migración `006` depende de la `005` porque ambas extienden `pagos` y `servicios_programados`. La `008` requiere la `006` y se ejecuta después de la `007`. Respeta estrictamente el orden anterior.
 
 ### 5.3 Configurar y levantar el Backend (Terminal 1)
 
@@ -351,6 +355,6 @@ cd frontend && npm run build
 | :--- | :--- | :--- |
 | `ECONNREFUSED 127.0.0.1:5432` | Servicio PostgreSQL detenido | Inicia el servicio de PostgreSQL y revisa `DB_HOST` / `DB_PORT` en `backend/.env` |
 | `password authentication failed` | Clave incorrecta en `.env` | Corrige `DB_PASSWORD` en `backend/.env` y reinicia el backend |
-| Error de columna o tabla inexistente | Faltó ejecutar alguna migración | Ejecuta los scripts de `database/migrations/` del `002` al `006` en orden |
+| Error de columna o tabla inexistente | Faltó ejecutar alguna migración | Ejecuta los scripts de `database/migrations/` del `002` al `008` en orden |
 | `Port 3000` o `4200 already in use` | Proceso previo activo | Cierra la terminal anterior o usa `npm start -- --port 4201` en frontend |
 | `403 Forbidden` al navegar | Rol activo distinto al requerido | Cambia el rol activo en la barra superior (`CLIENTE` / `TRABAJADOR`) |
