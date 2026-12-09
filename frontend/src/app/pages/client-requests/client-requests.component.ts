@@ -15,6 +15,8 @@ import {
 import {
   CotizacionItem,
   DecisionCotizacion,
+  DecisionIncremento,
+  IncrementoCotizacionItem,
 } from '../../core/models/quotations.models';
 import { ReprogramacionVisitaItem, VisitaPreviaItem } from '../../core/models/visits.models';
 
@@ -67,6 +69,12 @@ export class ClientRequestsComponent implements OnInit {
   protected readonly cargandoCotizaciones = signal(false);
   protected readonly errorCotizaciones = signal('');
   protected readonly cotizacionRespondiendo = signal<string | null>(null);
+
+  // Incrementos de precio (CU-03)
+  protected readonly incrementos = signal<IncrementoCotizacionItem[]>([]);
+  protected readonly cargandoIncrementos = signal(false);
+  protected readonly errorIncrementos = signal('');
+  protected readonly incrementoRespondiendo = signal<string | null>(null);
 
   // Visitas previas
   protected readonly visitas = signal<VisitaPreviaItem[]>([]);
@@ -396,6 +404,8 @@ export class ClientRequestsComponent implements OnInit {
     this.cargandoDetalle.set(true);
     this.cotizaciones.set([]);
     this.errorCotizaciones.set('');
+    this.incrementos.set([]);
+    this.errorIncrementos.set('');
     this.visitas.set([]);
     this.errorVisitas.set('');
 
@@ -422,6 +432,8 @@ export class ClientRequestsComponent implements OnInit {
     this.detalleAbierto.set(null);
     this.cotizaciones.set([]);
     this.errorCotizaciones.set('');
+    this.incrementos.set([]);
+    this.errorIncrementos.set('');
     this.visitas.set([]);
     this.errorVisitas.set('');
   }
@@ -435,6 +447,7 @@ export class ClientRequestsComponent implements OnInit {
       next: (lista) => {
         this.cotizaciones.set(lista);
         this.cargandoCotizaciones.set(false);
+        this.cargarIncrementos(idSolicitud);
       },
       error: (err: unknown) => {
         this.cargandoCotizaciones.set(false);
@@ -446,6 +459,68 @@ export class ClientRequestsComponent implements OnInit {
         );
       },
     });
+  }
+
+  // Incrementos de precio (CU-03)
+  protected cargarIncrementos(idSolicitud: string): void {
+    this.cargandoIncrementos.set(true);
+    this.errorIncrementos.set('');
+
+    this.quotationsService.listarIncrementos(idSolicitud).subscribe({
+      next: (lista) => {
+        this.incrementos.set(lista);
+        this.cargandoIncrementos.set(false);
+      },
+      error: (err: unknown) => {
+        this.cargandoIncrementos.set(false);
+        this.errorIncrementos.set(
+          mensajeDeError(err, 'No se pudieron cargar los incrementos de precio.'),
+        );
+      },
+    });
+  }
+
+  protected incrementosDe(idCotizacion: string): IncrementoCotizacionItem[] {
+    return this.incrementos().filter(
+      (incremento) => incremento.idCotizacion === idCotizacion,
+    );
+  }
+
+  protected responderIncremento(
+    incremento: IncrementoCotizacionItem,
+    decision: DecisionIncremento,
+  ): void {
+    if (this.incrementoRespondiendo()) {
+      return;
+    }
+
+    this.incrementoRespondiendo.set(incremento.idIncremento);
+    this.errorIncrementos.set('');
+
+    this.quotationsService
+      .responderIncremento(incremento.idIncremento, { decision })
+      .subscribe({
+        next: () => {
+          this.incrementoRespondiendo.set(null);
+          this.mensajeExito.set(
+            decision === 'APROBADO'
+              ? 'Incremento aprobado. El precio de la cotización y del servicio fue actualizado.'
+              : 'Incremento rechazado. El precio no se modificó.',
+          );
+          const idSolicitud = this.detalleAbierto()?.idSolicitud;
+          if (idSolicitud) {
+            this.cargarCotizaciones(idSolicitud);
+          }
+          this.cargarSolicitudes();
+          this.notificationsService.refrescarContador();
+        },
+        error: (err: unknown) => {
+          this.incrementoRespondiendo.set(null);
+          this.errorIncrementos.set(
+            mensajeDeError(err, 'No se pudo responder el incremento de precio.'),
+          );
+        },
+      });
   }
 
   // Aceptar o rechazar cotización

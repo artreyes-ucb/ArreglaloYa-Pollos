@@ -520,6 +520,44 @@
                   Enviada: {{ cotizacion.fechaEnvio | date:'dd/MM/yyyy HH:mm' }}
                 </small>
 
+                @if (errorIncrementos()) {
+                  <div class="alert alert-error">{{ errorIncrementos() }}</div>
+                }
+                @if (incrementosDe(cotizacion.idCotizacion).length > 0) {
+                  <div class="quotation-card" style="margin-top: .75rem">
+                    <h4>Incrementos de precio solicitados</h4>
+                    @for (inc of incrementosDe(cotizacion.idCotizacion); track inc.idIncremento) {
+                      <div style="margin-top: .5rem">
+                        <span class="status-label">{{ inc.estado }}</span>
+                        <strong> {{ inc.motivo }}</strong>
+                        <p class="field__hint">
+                          Precio anterior: Bs. {{ inc.precioAnterior }} ·
+                          Incremento: Bs. {{ inc.montoIncremento }} ·
+                          Nuevo total: Bs. {{ inc.precioNuevo }}
+                          @if (inc.conceptosAdicionales?.detalle) {
+                            · Detalle: {{ inc.conceptosAdicionales?.detalle }}
+                          }
+                        </p>
+                        @if (inc.estado === 'PENDIENTE') {
+                          <div class="quotation-actions">
+                            <button type="button" class="btn btn-primary"
+                              [disabled]="incrementoRespondiendo() !== null"
+                              (click)="responderIncremento(inc, 'APROBADO')">
+                              {{ incrementoRespondiendo() === inc.idIncremento
+                                ? 'Procesando...' : 'Aprobar incremento' }}
+                            </button>
+                            <button type="button" class="btn btn-danger"
+                              [disabled]="incrementoRespondiendo() !== null"
+                              (click)="responderIncremento(inc, 'RECHAZADO')">
+                              Rechazar incremento
+                            </button>
+                          </div>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+
                 @if (cotizacion.estado === 'ENVIADA') {
                   <div class="quotation-actions">
                     <button type="button" class="btn btn-primary"

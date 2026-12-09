@@ -59,6 +59,8 @@ export interface ReembolsoItem {
 
 export interface ServicioEconomicoItem {
   idProgramacion: string;
+  idCotizacion: string | null;
+  precioCotizacion: number | null;
   estado: 'PROGRAMADO' | 'EN_PROCESO' | 'COMPLETADO' | 'CANCELADO' | string;
   fechaServicio: string;
   horaInicio: string;

@@ -1,15 +1,21 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { forkJoin } from 'rxjs';
 import {
   PagoItem,
   ReclamoItem,
   ReembolsoItem,
   ServicioEconomicoItem,
 } from '../../core/models/payments.models';
+import {
+  DecisionIncremento,
+  IncrementoCotizacionItem,
+} from '../../core/models/quotations.models';
 import { AuthService } from '../../core/services/auth.service';
 import { NotificationsService } from '../../core/services/notifications.service';
 import { PaymentsService } from '../../core/services/payments.service';
+import { QuotationsService } from '../../core/services/quotations.service';
 import { mensajeDeError } from '../../core/utils/http-error.util';
 
 type ModalTipo =
@@ -21,6 +27,7 @@ type ModalTipo =
   | 'reembolso'
   | 'evaluar'
   | 'reclamo'
+  | 'incremento'
   | 'resolverReclamo'
   | 'resolverReembolso';
 
@@ -34,6 +41,7 @@ export class PaymentsComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   protected readonly auth = inject(AuthService);
   private readonly paymentsService = inject(PaymentsService);
+  private readonly quotationsService = inject(QuotationsService);
   private readonly notificationsService = inject(NotificationsService);
 
   protected readonly servicios = signal<ServicioEconomicoItem[]>([]);
@@ -41,6 +49,12 @@ export class PaymentsComponent implements OnInit {
   protected readonly procesando = signal(false);
   protected readonly error = signal('');
   protected readonly mensaje = signal('');
+
+  // CU-03: incrementos de precio
+  protected readonly incrementos = signal<IncrementoCotizacionItem[]>([]);
+  protected readonly cargandoIncrementos = signal(false);
+  protected readonly errorIncrementos = signal('');
+  protected readonly incrementoRespondiendo = signal<string | null>(null);
 
   protected readonly modalActivo = signal<ModalTipo>(null);
   protected readonly servicioSeleccionado = signal<ServicioEconomicoItem | null>(null);
@@ -93,6 +107,15 @@ export class PaymentsComponent implements OnInit {
     observacionAdmin: [''],
   });
 
+  protected readonly formIncremento = this.fb.nonNullable.group({
+    montoIncremento: [0, [Validators.required, Validators.min(0.01)]],
+    motivo: [
+      '',
+      [Validators.required, Validators.minLength(5), Validators.maxLength(1000)],
+    ],
+    detalle: ['', [Validators.maxLength(1000)]],
+  });
+
   ngOnInit(): void {
     this.cargarServicios();
   }
@@ -104,6 +127,7 @@ export class PaymentsComponent implements OnInit {
       next: (lista) => {
         this.servicios.set(lista);
         this.cargando.set(false);
+        this.cargarIncrementos(lista);
       },
       error: (err: unknown) => {
         this.cargando.set(false);
@@ -132,7 +156,142 @@ export class PaymentsComponent implements OnInit {
       this.formEvaluar.reset({ puntuacion: 5, comentario: '' });
     } else if (tipo === 'reclamo') {
       this.formReclamo.reset({ descripcion: '', evidenciaUrl: '' });
+    } else if (tipo === 'incremento') {
+      this.formIncremento.reset({ montoIncremento: 0, motivo: '', detalle: '' });
     }
+  }
+
+  protected cargarIncrementos(lista: ServicioEconomicoItem[] = this.servicios()): void {
+    const rol = this.rolActivo();
+    if (rol !== 'CLIENTE' && rol !== 'TRABAJADOR') {
+      this.incrementos.set([]);
+      this.errorIncrementos.set('');
+      return;
+    }
+
+    const idsSolicitud = [
+      ...new Set(lista.map((sp) => sp.solicitud.idSolicitud)),
+    ];
+
+    if (idsSolicitud.length === 0) {
+      this.incrementos.set([]);
+      return;
+    }
+
+    this.cargandoIncrementos.set(true);
+    this.errorIncrementos.set('');
+
+    forkJoin(
+      idsSolicitud.map((idSolicitud) =>
+        this.quotationsService.listarIncrementos(idSolicitud),
+      ),
+    ).subscribe({
+      next: (resultados) => {
+        this.incrementos.set(resultados.flat());
+        this.cargandoIncrementos.set(false);
+      },
+      error: (err: unknown) => {
+        this.cargandoIncrementos.set(false);
+        this.errorIncrementos.set(
+          mensajeDeError(err, 'No se pudieron cargar los incrementos de precio.'),
+        );
+      },
+    });
+  }
+
+  protected precioActualServicio(sp: ServicioEconomicoItem | null): number {
+    if (!sp) {
+      return 0;
+    }
+    return sp.precioCotizacion ?? sp.precioAcordado ?? 0;
+  }
+
+  protected incrementosDe(sp: ServicioEconomicoItem): IncrementoCotizacionItem[] {
+    if (!sp.idCotizacion) {
+      return [];
+    }
+    return this.incrementos().filter(
+      (incremento) => incremento.idCotizacion === sp.idCotizacion,
+    );
+  }
+
+  protected incrementoPendiente(
+    sp: ServicioEconomicoItem,
+  ): IncrementoCotizacionItem | null {
+    return (
+      this.incrementosDe(sp).find(
+        (incremento) => incremento.estado === 'PENDIENTE',
+      ) ?? null
+    );
+  }
+
+  protected enviarIncremento(): void {
+    const sp = this.servicioSeleccionado();
+    if (!sp || !sp.idCotizacion || this.formIncremento.invalid) {
+      this.formIncremento.markAllAsTouched();
+      return;
+    }
+
+    const raw = this.formIncremento.getRawValue();
+
+    this.procesando.set(true);
+    this.error.set('');
+    this.quotationsService
+      .crearIncremento(sp.idCotizacion, {
+        montoIncremento: Number(raw.montoIncremento),
+        motivo: raw.motivo.trim(),
+        detalle: raw.detalle.trim() || undefined,
+      })
+      .subscribe({
+        next: () => {
+          this.procesando.set(false);
+          this.modalActivo.set(null);
+          this.mensaje.set(
+            'Incremento de precio solicitado. El cliente debe aprobarlo o rechazarlo.',
+          );
+          this.cargarIncrementos();
+          this.notificationsService.refrescarContador();
+        },
+        error: (err: unknown) => {
+          this.procesando.set(false);
+          this.error.set(
+            mensajeDeError(err, 'No se pudo solicitar el incremento de precio.'),
+          );
+        },
+      });
+  }
+
+  protected responderIncremento(
+    incremento: IncrementoCotizacionItem,
+    decision: DecisionIncremento,
+  ): void {
+    if (this.incrementoRespondiendo()) {
+      return;
+    }
+
+    this.incrementoRespondiendo.set(incremento.idIncremento);
+    this.errorIncrementos.set('');
+
+    this.quotationsService
+      .responderIncremento(incremento.idIncremento, { decision })
+      .subscribe({
+        next: () => {
+          this.incrementoRespondiendo.set(null);
+          this.mensaje.set(
+            decision === 'APROBADO'
+              ? 'Incremento aprobado. El precio de la cotización y del servicio fue actualizado.'
+              : 'Incremento rechazado. El precio no se modificó.',
+          );
+          this.cargarServicios();
+          this.notificationsService.refrescarContador();
+        },
+        error: (err: unknown) => {
+          this.incrementoRespondiendo.set(null);
+          this.errorIncrementos.set(
+            mensajeDeError(err, 'No se pudo responder el incremento de precio.'),
+          );
+        },
+      });
   }
 
   protected abrirResolverReclamo(reclamo: ReclamoItem): void {
