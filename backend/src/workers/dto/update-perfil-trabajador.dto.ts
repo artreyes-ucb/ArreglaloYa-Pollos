@@ -14,11 +14,11 @@ import { ServicioTrabajadorDto } from './servicio-trabajador.dto';
 
 export class UpdatePerfilTrabajadorDto {
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'La descripción debe ser texto' })
-  @MaxLength(5000, { message: 'La descripción no puede superar 5000 caracteres' })
+  @MaxLength(5000, {
+    message: 'La descripción no puede superar 5000 caracteres',
+  })
   descripcion?: string;
 
   @IsOptional()
@@ -28,14 +28,22 @@ export class UpdatePerfilTrabajadorDto {
   @Max(80, { message: 'Los años de experiencia no pueden superar 80' })
   anosExperiencia?: number;
 
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString({ message: 'El documento de identidad debe ser texto' })
+  @MaxLength(100, {
+    message: 'El documento de identidad no puede superar 100 caracteres',
+  })
+  documentoIdentidad?: string;
+
   // Se acepta aquí únicamente porque este endpoint modifica el perfil propio.
   // Nunca se incluirá este dato en la respuesta pública.
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'Los datos bancarios deben ser texto' })
-  @MaxLength(200, { message: 'Los datos bancarios no pueden superar 200 caracteres' })
+  @MaxLength(200, {
+    message: 'Los datos bancarios no pueden superar 200 caracteres',
+  })
   datosBancarios?: string;
 
   // Si se envía, reemplaza la lista completa de servicios ofrecidos.
@@ -50,7 +58,13 @@ export class UpdatePerfilTrabajadorDto {
   @IsArray({ message: 'Las zonas deben enviarse como una lista' })
   @ArrayUnique({ message: 'No se permiten zonas repetidas' })
   @Type(() => Number)
-  @IsInt({ each: true, message: 'Cada zona debe tener un identificador entero' })
-  @Min(1, { each: true, message: 'Cada zona debe tener un identificador válido' })
+  @IsInt({
+    each: true,
+    message: 'Cada zona debe tener un identificador entero',
+  })
+  @Min(1, {
+    each: true,
+    message: 'Cada zona debe tener un identificador válido',
+  })
   zonasIds?: number[];
 }

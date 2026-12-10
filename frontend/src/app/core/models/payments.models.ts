@@ -1,3 +1,10 @@
+export interface CategoriaComisionItem {
+  idCategoria: number;
+  nombre: string;
+  descripcion: string | null;
+  porcentajeComision: number;
+}
+
 export interface PagoItem {
   idPago: string;
   idProgramacion: string | null;
@@ -59,12 +66,16 @@ export interface ReembolsoItem {
 
 export interface ServicioEconomicoItem {
   idProgramacion: string;
+  idCotizacion: string | null;
+  precioCotizacion: number | null;
+  precioBloqueadoPorCotizacion: boolean;
   estado: 'PROGRAMADO' | 'EN_PROCESO' | 'COMPLETADO' | 'CANCELADO' | string;
   fechaServicio: string;
   horaInicio: string;
   horaFin: string;
   precioAcordado: number;
   anticipoReferencia25: number;
+  porcentajeComisionVigente: number;
   marcadoTerminadoPorTrabajador: boolean;
   fechaDeclaracionTrabajador: string | null;
   confirmadoPorCliente: boolean;
@@ -75,7 +86,9 @@ export interface ServicioEconomicoItem {
     idSolicitud: string;
     descripcion: string;
     ubicacionGeneral: string;
+    idCategoria: number | null;
     categoria: string;
+    porcentajeComisionCategoria: number;
     zona: string;
   };
   cliente: { idUsuario: string; nombre: string };
@@ -85,4 +98,21 @@ export interface ServicioEconomicoItem {
   evaluacion: EvaluacionItem | null;
   reclamos: ReclamoItem[];
   reembolso: ReembolsoItem | null;
+}
+
+export interface ResenaPublicaItem {
+  idEvaluacion: string;
+  puntuacion: number;
+  comentario: string | null;
+  fechaEvaluacion: string;
+  clienteNombre: string;
+  categoria: string;
+}
+
+export interface ReputacionTrabajador {
+  idTrabajador: string;
+  promedioCalificacion: number;
+  totalEvaluaciones: number;
+  distribucion: Record<number, number>;
+  resenasRecientes: ResenaPublicaItem[];
 }

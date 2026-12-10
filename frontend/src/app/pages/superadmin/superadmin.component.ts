@@ -13,11 +13,19 @@ import {
   PerfilTrabajadorPendiente,
   PerfilTrabajadorRevision,
   RegistroAuditoria,
+  ReportesAdministrativos,
+  SancionUsuario,
+  TipoSancion,
   Rol,
   Usuario,
   ValidarPerfilTrabajadorPayload,
 } from '../../core/models/auth.models';
+import {
+  EvaluacionVigenciaResponse,
+  ResumenVigenciaResponse,
+} from '../../core/models/requests.models';
 import { AuthService } from '../../core/services/auth.service';
+import { RequestsService } from '../../core/services/requests.service';
 import { SuperadminService } from '../../core/services/superadmin.service';
 import { mensajeDeError } from '../../core/utils/http-error.util';
 import { contrasenasCoinciden } from '../../core/validators/contrasenas.validator';
@@ -38,6 +46,7 @@ const INTERVALO_ACTUALIZACION_MS = 15_000;
 export class SuperadminComponent implements OnInit, OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly superadminService = inject(SuperadminService);
+  private readonly requestsService = inject(RequestsService);
   protected readonly auth = inject(AuthService);
 
   protected readonly rolesDisponibles: Rol[] = ['CLIENTE', 'TRABAJADOR', 'ADMIN', 'SUPERADMIN'];
@@ -46,6 +55,14 @@ export class SuperadminComponent implements OnInit, OnDestroy {
 
   protected readonly admins = signal<Usuario[]>([]);
   protected readonly auditoria = signal<RegistroAuditoria[]>([]);
+  protected readonly sanciones = signal<SancionUsuario[]>([]);
+  protected readonly reportes = signal<ReportesAdministrativos | null>(null);
+  protected readonly fechaDesdeReporte = signal('');
+  protected readonly fechaHastaReporte = signal('');
+  protected readonly errorSanciones = signal('');
+  protected readonly errorReportes = signal('');
+  protected readonly procesandoSancion = signal(false);
+  protected readonly tiposSancion: TipoSancion[] = ['AMONESTACION', 'SUSPENSION_TEMPORAL', 'SUSPENSION_DEFINITIVA'];
     protected readonly perfilesPendientes = signal<PerfilTrabajadorPendiente[]>([]);
   protected readonly perfilEnRevision = signal<PerfilTrabajadorRevision | null>(null);
   protected readonly cargandoPerfiles = signal(true);
@@ -53,6 +70,11 @@ export class SuperadminComponent implements OnInit, OnDestroy {
   protected readonly procesandoValidacion = signal(false);
   protected readonly errorPerfiles = signal('');
   protected readonly observacionRechazo = signal('');
+  protected readonly resumenVigencia = signal<ResumenVigenciaResponse | null>(null);
+  protected readonly resultadoEvaluacionVigencia = signal<EvaluacionVigenciaResponse | null>(null);
+  protected readonly cargandoVigencia = signal(true);
+  protected readonly evaluandoVigencia = signal(false);
+  protected readonly errorVigencia = signal('');
   protected readonly cargandoAdmins = signal(true);
   protected readonly cargandoAuditoria = signal(true);
   protected readonly errorAdmins = signal('');
@@ -74,7 +96,7 @@ export class SuperadminComponent implements OnInit, OnDestroy {
 
   private readonly formateadorFecha = new Intl.DateTimeFormat('es-BO', {
     day: '2-digit',
-    month: 'short',
+    month: '2-digit',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
@@ -100,6 +122,13 @@ export class SuperadminComponent implements OnInit, OnDestroy {
     },
     { validators: contrasenasCoinciden },
   );
+
+  protected readonly formSancion = this.fb.nonNullable.group({
+    idUsuarioAfectado: ['', [Validators.required, Validators.email, Validators.maxLength(150)]],
+    tipo: ['AMONESTACION' as TipoSancion, Validators.required],
+    motivo: ['', [Validators.required, Validators.maxLength(2000)]],
+    fechaFin: [''],
+  });
 
   protected readonly formEditar = this.fb.nonNullable.group({
     nombres: ['', [Validators.required, Validators.maxLength(100)]],
@@ -165,15 +194,19 @@ export class SuperadminComponent implements OnInit, OnDestroy {
   });
 
     ngOnInit(): void {
-    this.cargarAdmins();
+    if (this.auth.esSuperadmin()) this.cargarAdmins();
     this.cargarAuditoria();
     this.cargarPerfilesPendientes();
+    this.cargarResumenVigencia();
+    this.cargarSanciones();
+    this.cargarReportes();
 
     this.intervaloActualizacion = setInterval(() => {
       if (!document.hidden) {
-        this.cargarAdmins(true);
+        if (this.auth.esSuperadmin()) this.cargarAdmins(true);
         this.cargarAuditoria(true);
         this.cargarPerfilesPendientes(true);
+        this.cargarResumenVigencia(true);
       }
     }, INTERVALO_ACTUALIZACION_MS);
   }
@@ -338,11 +371,119 @@ export class SuperadminComponent implements OnInit, OnDestroy {
     });
   }
 
+  protected cargarResumenVigencia(silencioso = false): void {
+    if (!silencioso) {
+      this.cargandoVigencia.set(true);
+    }
+
+    this.requestsService.obtenerResumenVigencia().subscribe({
+      next: (resumen) => {
+        this.resumenVigencia.set(resumen);
+        this.cargandoVigencia.set(false);
+        this.errorVigencia.set('');
+      },
+      error: (error: unknown) => {
+        this.cargandoVigencia.set(false);
+        if (!silencioso) {
+          this.errorVigencia.set(
+            mensajeDeError(error, 'No se pudo cargar el resumen de vigencia de solicitudes.'),
+          );
+        }
+      },
+    });
+  }
+
+  protected ejecutarEvaluacionVigencia(): void {
+    if (this.evaluandoVigencia()) {
+      return;
+    }
+
+    this.evaluandoVigencia.set(true);
+    this.errorVigencia.set('');
+    this.exito.set('');
+
+    this.requestsService.evaluarVigencia().subscribe({
+      next: (res) => {
+        this.evaluandoVigencia.set(false);
+        this.resultadoEvaluacionVigencia.set(res);
+        this.exito.set(
+          `Control de vigencia ejecutado: ${res.evaluadas} solicitud(es) revisadas, ${res.pasadasAPrioridadReducida} pasadas a prioridad reducida y ${res.pasadasAVencida} marcadas como vencidas.`,
+        );
+        this.cargarResumenVigencia(true);
+        this.cargarAuditoria(true);
+      },
+      error: (error: unknown) => {
+        this.evaluandoVigencia.set(false);
+        this.errorVigencia.set(
+          mensajeDeError(error, 'No se pudo ejecutar la evaluación de vigencia.'),
+        );
+      },
+    });
+  }
+
+  protected etiquetaEstadoSolicitud(estado: string): string {
+    const mapa: Record<string, string> = {
+      ACTIVA: 'Activa',
+      EN_COTIZACION: 'En cotización',
+      PRIORIDAD_REDUCIDA: 'Prioridad reducida',
+      VENCIDA: 'Vencida',
+    };
+    return mapa[estado] ?? estado;
+  }
+
+  protected claseEstadoSolicitud(estado: string): string {
+    switch (estado) {
+      case 'ACTIVA':
+      case 'EN_COTIZACION':
+        return 'badge badge--activo';
+      case 'PRIORIDAD_REDUCIDA':
+        return 'badge badge--suspendido';
+      case 'VENCIDA':
+        return 'badge badge--inactivo';
+      default:
+        return 'badge badge--neutral';
+    }
+  }
+
+  protected cargarSanciones(): void {
+    this.superadminService.listarSanciones().subscribe({
+      next: (sanciones) => { this.sanciones.set(sanciones); this.errorSanciones.set(''); },
+      error: (error: unknown) => this.errorSanciones.set(mensajeDeError(error, 'No se pudieron cargar las sanciones.')),
+    });
+  }
+
+  protected crearSancion(): void {
+    if (this.formSancion.invalid || this.procesandoSancion()) {
+      this.formSancion.markAllAsTouched();
+      return;
+    }
+    const { idUsuarioAfectado, tipo, motivo, fechaFin } = this.formSancion.getRawValue();
+    if (tipo === 'SUSPENSION_TEMPORAL' && !fechaFin) {
+      this.errorSanciones.set('Indica la fecha de fin de la suspensión temporal.');
+      return;
+    }
+    this.procesandoSancion.set(true);
+    this.superadminService.crearSancion({ correo: idUsuarioAfectado, tipo, motivo, ...(fechaFin ? { fechaFin: new Date(`${fechaFin}T23:59:59`).toISOString() } : {}) }).subscribe({
+      next: () => { this.procesandoSancion.set(false); this.formSancion.reset({ idUsuarioAfectado: '', tipo: 'AMONESTACION', motivo: '', fechaFin: '' }); this.cargarSanciones(); this.cargarAuditoria(true); this.exito.set('Sanción registrada.'); },
+      error: (error: unknown) => { this.procesandoSancion.set(false); this.errorSanciones.set(mensajeDeError(error, 'No se pudo registrar la sanción.')); },
+    });
+  }
+
+  protected cargarReportes(): void {
+    this.superadminService.obtenerReportes(this.fechaDesdeReporte() || undefined, this.fechaHastaReporte() || undefined).subscribe({
+      next: (reportes) => { this.reportes.set(reportes); this.errorReportes.set(''); },
+      error: (error: unknown) => this.errorReportes.set(mensajeDeError(error, 'No se pudieron cargar los reportes.')),
+    });
+  }
+
   protected actualizarTodo(): void {
     this.exito.set('');
-    this.cargarAdmins();
+    if (this.auth.esSuperadmin()) this.cargarAdmins();
     this.cargarAuditoria();
     this.cargarPerfilesPendientes();
+    this.cargarResumenVigencia();
+    this.cargarSanciones();
+    this.cargarReportes();
   }
 
   protected abrirModalCrear(): void {

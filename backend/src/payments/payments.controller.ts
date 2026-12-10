@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Patch,
   Post,
@@ -16,6 +17,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Usuario } from '../entities/usuario.entity';
 import {
+  ActualizarComisionCategoriaDto,
   CancelarServicioDto,
   ConfirmarPagoBilateralDto,
   CrearEvaluacionDto,
@@ -34,6 +36,24 @@ import { PaymentsService } from './payments.service';
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
+
+  @Get('categories/commissions')
+  @Roles(Rol.CLIENTE, Rol.TRABAJADOR, Rol.ADMIN, Rol.SUPERADMIN)
+  @ApiOperation({ summary: 'Listar categorías con su porcentaje de comisión vigente' })
+  listarCategoriasConComision() {
+    return this.paymentsService.listarCategoriasConComision();
+  }
+
+  @Patch('categories/:idCategoria/commission')
+  @Roles(Rol.ADMIN, Rol.SUPERADMIN)
+  @ApiOperation({ summary: 'Actualizar el porcentaje dinámico de comisión de una categoría' })
+  actualizarComisionCategoria(
+    @CurrentUser() admin: Usuario,
+    @Param('idCategoria', ParseIntPipe) idCategoria: number,
+    @Body() dto: ActualizarComisionCategoriaDto,
+  ) {
+    return this.paymentsService.actualizarComisionCategoria(admin, idCategoria, dto);
+  }
 
   @Get('services')
   @Roles(Rol.CLIENTE, Rol.TRABAJADOR, Rol.ADMIN, Rol.SUPERADMIN)
@@ -75,9 +95,20 @@ export class PaymentsController {
     return this.paymentsService.confirmarPagoBilateral(usuario, idPago, dto);
   }
 
+  @Patch(':idPago/resolve-discrepancy')
+  @Roles(Rol.ADMIN, Rol.SUPERADMIN)
+  @ApiOperation({ summary: 'Administrador resuelve discrepancia de pago bilateral (CU-18 / Sección 11.5.1)' })
+  resolverDiscrepanciaPago(
+    @CurrentUser() admin: Usuario,
+    @Param('idPago', new ParseUUIDPipe()) idPago: string,
+    @Body() dto: ConfirmarPagoBilateralDto,
+  ) {
+    return this.paymentsService.resolverDiscrepanciaPagoAdmin(admin, idPago, dto);
+  }
+
   @Post('services/:idProgramacion/comision')
   @Roles(Rol.ADMIN, Rol.SUPERADMIN, Rol.TRABAJADOR)
-  @ApiOperation({ summary: 'Calcular y registrar comisión del 5% plataforma / 95% trabajador (CU-20 / RN-09)' })
+  @ApiOperation({ summary: 'Calcular y registrar comisión dinámica por categoría (CU-20 / RN-09)' })
   calcularComision(
     @CurrentUser() usuario: Usuario,
     @Param('idProgramacion', new ParseUUIDPipe()) idProgramacion: string,
@@ -154,6 +185,15 @@ export class PaymentsController {
     @Body() dto: CrearEvaluacionDto,
   ) {
     return this.paymentsService.crearEvaluacion(usuario, idProgramacion, dto);
+  }
+
+  @Get('workers/:idTrabajador/reputation')
+  @Roles(Rol.CLIENTE, Rol.TRABAJADOR, Rol.ADMIN, Rol.SUPERADMIN)
+  @ApiOperation({ summary: 'Consultar reputación y reseñas públicas de un trabajador (CU-08 / HU-F15)' })
+  obtenerReputacionTrabajador(
+    @Param('idTrabajador', new ParseUUIDPipe()) idTrabajador: string,
+  ) {
+    return this.paymentsService.obtenerReputacionTrabajador(idTrabajador);
   }
 
   @Post('services/:idProgramacion/reclamo')

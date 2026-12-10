@@ -22,7 +22,9 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Usuario } from '../entities/usuario.entity';
 
 import { CrearCotizacionDto } from './dto/crear-cotizacion.dto';
+import { CrearIncrementoCotizacionDto } from './dto/crear-incremento-cotizacion.dto';
 import { ResponderCotizacionDto } from './dto/responder-cotizacion.dto';
+import { ResponderIncrementoCotizacionDto } from './dto/responder-incremento-cotizacion.dto';
 import { QuotationsService } from './quotations.service';
 
 @ApiTags('Cotizaciones')
@@ -74,6 +76,55 @@ export class QuotationsController {
     return this.quotationsService.responderCotizacion(
       usuario,
       idCotizacion,
+      dto,
+    );
+  }
+
+  @Post(':idCotizacion/increments')
+  @Roles(Rol.TRABAJADOR)
+  @ApiOperation({
+    summary: 'Solicitar un incremento de precio sobre una cotización aceptada',
+  })
+  crearIncremento(
+    @CurrentUser() usuario: Usuario,
+    @Param('idCotizacion', new ParseUUIDPipe()) idCotizacion: string,
+    @Body() dto: CrearIncrementoCotizacionDto,
+  ) {
+    return this.quotationsService.crearIncremento(
+      usuario,
+      idCotizacion,
+      dto,
+    );
+  }
+
+  @Get('request/:idSolicitud/increments')
+  @Roles(Rol.CLIENTE, Rol.TRABAJADOR)
+  @ApiOperation({
+    summary: 'Consultar los incrementos de precio de una solicitud',
+  })
+  listarIncrementos(
+    @CurrentUser() usuario: Usuario,
+    @Param('idSolicitud', new ParseUUIDPipe()) idSolicitud: string,
+  ) {
+    return this.quotationsService.listarIncrementos(
+      usuario,
+      idSolicitud,
+    );
+  }
+
+  @Patch('increments/:idIncremento/response')
+  @Roles(Rol.CLIENTE)
+  @ApiOperation({
+    summary: 'Aprobar o rechazar un incremento de precio',
+  })
+  responderIncremento(
+    @CurrentUser() usuario: Usuario,
+    @Param('idIncremento', new ParseUUIDPipe()) idIncremento: string,
+    @Body() dto: ResponderIncrementoCotizacionDto,
+  ) {
+    return this.quotationsService.responderIncremento(
+      usuario,
+      idIncremento,
       dto,
     );
   }

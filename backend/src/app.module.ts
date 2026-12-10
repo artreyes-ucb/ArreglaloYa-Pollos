@@ -28,6 +28,7 @@ import { IncrementoCotizacion } from './entities/incremento-cotizacion.entity';
 import { Notificacion } from './entities/notificacion.entity';
 import { Pago } from './entities/pago.entity';
 import { PerfilTrabajador } from './entities/perfil-trabajador.entity';
+import { PreferenciaNotificacion } from './entities/preferencia-notificacion.entity';
 import { Reclamo } from './entities/reclamo.entity';
 import { Reembolso } from './entities/reembolso.entity';
 import { RegistroAuditoria } from './entities/registro-auditoria.entity';
@@ -35,6 +36,7 @@ import { ServicioProgramado } from './entities/servicio-programado.entity';
 import { ServicioTrabajador } from './entities/servicio-trabajador.entity';
 import { SolicitudServicio } from './entities/solicitud-servicio.entity';
 import { Usuario } from './entities/usuario.entity';
+import { ReprogramacionVisita } from './entities/reprogramacion-visita.entity';
 import { VisitaPrevia } from './entities/visita-previa.entity';
 import { Zona } from './entities/zona.entity';
 
@@ -68,10 +70,12 @@ import { Zona } from './entities/zona.entity';
           FotografiaSolicitud,
           HistorialSolicitud,
           Notificacion,
+          PreferenciaNotificacion,
           Pago,
           Cotizacion,
           IncrementoCotizacion,
           VisitaPrevia,
+          ReprogramacionVisita,
           Comision,
           Reembolso,
           Evaluacion,
@@ -101,3 +105,4 @@ import { Zona } from './entities/zona.entity';
   providers: [AppService],
 })
 export class AppModule {}
+
