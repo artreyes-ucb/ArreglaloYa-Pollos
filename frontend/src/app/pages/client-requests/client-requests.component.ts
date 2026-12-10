@@ -15,9 +15,12 @@ import {
 import {
   CotizacionItem,
   DecisionCotizacion,
+  DecisionIncremento,
+  IncrementoCotizacionItem,
 } from '../../core/models/quotations.models';
-import { VisitaPreviaItem } from '../../core/models/visits.models';
+import { ReprogramacionVisitaItem, VisitaPreviaItem } from '../../core/models/visits.models';
 
+import { AuthService } from '../../core/services/auth.service';
 import { NotificationsService } from '../../core/services/notifications.service';
 import { QuotationsService } from '../../core/services/quotations.service';
 import { RequestsService } from '../../core/services/requests.service';
@@ -37,6 +40,9 @@ export class ClientRequestsComponent implements OnInit {
   private readonly notificationsService = inject(NotificationsService);
   private readonly quotationsService = inject(QuotationsService);
   private readonly visitsService = inject(VisitsService);
+  private readonly authService = inject(AuthService);
+
+  protected readonly usuarioId = computed(() => this.authService.usuario()?.id ?? null);
 
   protected readonly categorias = signal<CategoriaServicioItem[]>([]);
   protected readonly zonas = signal<ZonaItem[]>([]);
@@ -64,15 +70,48 @@ export class ClientRequestsComponent implements OnInit {
   protected readonly errorCotizaciones = signal('');
   protected readonly cotizacionRespondiendo = signal<string | null>(null);
 
+  // Incrementos de precio (CU-03)
+  protected readonly incrementos = signal<IncrementoCotizacionItem[]>([]);
+  protected readonly cargandoIncrementos = signal(false);
+  protected readonly errorIncrementos = signal('');
+  protected readonly incrementoRespondiendo = signal<string | null>(null);
+
   // Visitas previas
   protected readonly visitas = signal<VisitaPreviaItem[]>([]);
   protected readonly cargandoVisitas = signal(false);
   protected readonly errorVisitas = signal('');
   protected readonly guardandoVisita = signal(false);
+  protected readonly guardandoReprogramacion = signal(false);
+  protected readonly reprogramandoVisitaId = signal<string | null>(null);
+  protected readonly respuestaReprogramacionId = signal<string | null>(null);
+  // CU-15 A: trabajadores que ya cotizaron para la solicitud, para que el
+  // cliente solo pueda asignar la visita a uno de ellos.
+  protected readonly trabajadoresCotizacion = computed(() => {
+    const mapa = new Map<string, { idPerfil: string; nombre: string }>();
+    for (const cotizacion of this.cotizaciones()) {
+      const trabajador = cotizacion.trabajador;
+      if (!trabajador?.idPerfil) continue;
+      if (!['ENVIADA', 'ACEPTADA'].includes(cotizacion.estado)) continue;
+      if (!mapa.has(trabajador.idPerfil)) {
+        mapa.set(trabajador.idPerfil, {
+          idPerfil: trabajador.idPerfil,
+          nombre: `${trabajador.nombres} ${trabajador.apellidos}`.trim(),
+        });
+      }
+    }
+    return [...mapa.values()];
+  });
   protected readonly visitaForm = this.fb.nonNullable.group({
+    idPerfil: [''],
     fechaPropuesta: ['', [Validators.required]],
     horaPropuesta: ['', [Validators.required]],
     resultado: [''],
+  });
+  protected readonly reprogramForm = this.fb.nonNullable.group({
+    fechaPropuesta: ['', [Validators.required]],
+    horaInicioPropuesta: ['', [Validators.required]],
+    horaFinPropuesta: ['', [Validators.required]],
+    motivo: ['', [Validators.required, Validators.minLength(5), Validators.maxLength(500)]],
   });
 
   // Modal cancelar
@@ -394,8 +433,11 @@ export class ClientRequestsComponent implements OnInit {
     this.cargandoDetalle.set(true);
     this.cotizaciones.set([]);
     this.errorCotizaciones.set('');
+    this.incrementos.set([]);
+    this.errorIncrementos.set('');
     this.visitas.set([]);
     this.errorVisitas.set('');
+    this.visitaForm.reset({ idPerfil: '', fechaPropuesta: '', horaPropuesta: '', resultado: '' });
 
     this.requestsService.obtenerDetalle(solicitud.idSolicitud).subscribe({
       next: (detalle) => {
@@ -420,6 +462,8 @@ export class ClientRequestsComponent implements OnInit {
     this.detalleAbierto.set(null);
     this.cotizaciones.set([]);
     this.errorCotizaciones.set('');
+    this.incrementos.set([]);
+    this.errorIncrementos.set('');
     this.visitas.set([]);
     this.errorVisitas.set('');
   }
@@ -432,7 +476,14 @@ export class ClientRequestsComponent implements OnInit {
     this.quotationsService.listarPorSolicitud(idSolicitud).subscribe({
       next: (lista) => {
         this.cotizaciones.set(lista);
+        const trabajadores = this.trabajadoresCotizacion();
+        const seleccionado = this.visitaForm.controls.idPerfil.value;
+        const sigueDisponible = trabajadores.some((t) => t.idPerfil === seleccionado);
+        if (!sigueDisponible) {
+          this.visitaForm.controls.idPerfil.setValue(trabajadores[0]?.idPerfil ?? '');
+        }
         this.cargandoCotizaciones.set(false);
+        this.cargarIncrementos(idSolicitud);
       },
       error: (err: unknown) => {
         this.cargandoCotizaciones.set(false);
@@ -444,6 +495,68 @@ export class ClientRequestsComponent implements OnInit {
         );
       },
     });
+  }
+
+  // Incrementos de precio (CU-03)
+  protected cargarIncrementos(idSolicitud: string): void {
+    this.cargandoIncrementos.set(true);
+    this.errorIncrementos.set('');
+
+    this.quotationsService.listarIncrementos(idSolicitud).subscribe({
+      next: (lista) => {
+        this.incrementos.set(lista);
+        this.cargandoIncrementos.set(false);
+      },
+      error: (err: unknown) => {
+        this.cargandoIncrementos.set(false);
+        this.errorIncrementos.set(
+          mensajeDeError(err, 'No se pudieron cargar los incrementos de precio.'),
+        );
+      },
+    });
+  }
+
+  protected incrementosDe(idCotizacion: string): IncrementoCotizacionItem[] {
+    return this.incrementos().filter(
+      (incremento) => incremento.idCotizacion === idCotizacion,
+    );
+  }
+
+  protected responderIncremento(
+    incremento: IncrementoCotizacionItem,
+    decision: DecisionIncremento,
+  ): void {
+    if (this.incrementoRespondiendo()) {
+      return;
+    }
+
+    this.incrementoRespondiendo.set(incremento.idIncremento);
+    this.errorIncrementos.set('');
+
+    this.quotationsService
+      .responderIncremento(incremento.idIncremento, { decision })
+      .subscribe({
+        next: () => {
+          this.incrementoRespondiendo.set(null);
+          this.mensajeExito.set(
+            decision === 'APROBADO'
+              ? 'Incremento aprobado. El precio de la cotización y del servicio fue actualizado.'
+              : 'Incremento rechazado. El precio no se modificó.',
+          );
+          const idSolicitud = this.detalleAbierto()?.idSolicitud;
+          if (idSolicitud) {
+            this.cargarCotizaciones(idSolicitud);
+          }
+          this.cargarSolicitudes();
+          this.notificationsService.refrescarContador();
+        },
+        error: (err: unknown) => {
+          this.incrementoRespondiendo.set(null);
+          this.errorIncrementos.set(
+            mensajeDeError(err, 'No se pudo responder el incremento de precio.'),
+          );
+        },
+      });
   }
 
   // Aceptar o rechazar cotización
@@ -460,12 +573,17 @@ export class ClientRequestsComponent implements OnInit {
     const detalle = this.detalleAbierto();
     if (!detalle || this.visitaForm.invalid || this.guardandoVisita()) { this.visitaForm.markAllAsTouched(); return; }
     const raw = this.visitaForm.getRawValue();
+    const trabajadores = this.trabajadoresCotizacion();
+    if (trabajadores.length > 0 && !raw.idPerfil) {
+      this.errorVisitas.set('Selecciona un trabajador de las cotizaciones recibidas para solicitar la visita.');
+      return;
+    }
     this.guardandoVisita.set(true);
     this.errorVisitas.set('');
-    this.visitsService.crear({ idSolicitud: detalle.idSolicitud, fechaPropuesta: raw.fechaPropuesta, horaPropuesta: raw.horaPropuesta, resultado: raw.resultado.trim() || undefined }).subscribe({
+    this.visitsService.crear({ idSolicitud: detalle.idSolicitud, idPerfil: raw.idPerfil || undefined, fechaPropuesta: raw.fechaPropuesta, horaPropuesta: raw.horaPropuesta, resultado: raw.resultado.trim() || undefined }).subscribe({
       next: () => {
         this.guardandoVisita.set(false);
-        this.visitaForm.reset({ fechaPropuesta: '', horaPropuesta: '', resultado: '' });
+        this.visitaForm.reset({ idPerfil: trabajadores[0]?.idPerfil ?? '', fechaPropuesta: '', horaPropuesta: '', resultado: '' });
         this.mensajeExito.set('Visita previa solicitada correctamente.');
         this.cargarVisitas(detalle.idSolicitud);
         this.notificationsService.refrescarContador();
@@ -487,6 +605,92 @@ export class ClientRequestsComponent implements OnInit {
       },
       error: (err: unknown) => { this.guardandoVisita.set(false); this.errorVisitas.set(mensajeDeError(err, 'No se pudo actualizar la visita previa.')); },
     });
+  }
+
+  protected iniciarReprogramacion(visita: VisitaPreviaItem): void {
+    if (this.guardandoReprogramacion()) return;
+    this.errorVisitas.set('');
+    this.reprogramandoVisitaId.set(visita.idVisita);
+    const fecha = visita.fechaConfirmada ?? visita.fechaPropuesta;
+    const inicio = (visita.horaConfirmada ?? visita.horaPropuesta).slice(0, 5);
+    const fin = (visita.horaFinConfirmada ?? visita.horaFinPropuesta ?? '').slice(0, 5);
+    this.reprogramForm.reset({ fechaPropuesta: fecha, horaInicioPropuesta: inicio, horaFinPropuesta: fin, motivo: '' });
+  }
+
+  protected cancelarReprogramacionForm(): void {
+    if (this.guardandoReprogramacion()) return;
+    this.reprogramandoVisitaId.set(null);
+    this.reprogramForm.reset({ fechaPropuesta: '', horaInicioPropuesta: '', horaFinPropuesta: '', motivo: '' });
+  }
+
+  protected enviarReprogramacion(visita: VisitaPreviaItem): void {
+    if (this.reprogramForm.invalid || this.guardandoReprogramacion()) { this.reprogramForm.markAllAsTouched(); return; }
+    const raw = this.reprogramForm.getRawValue();
+    this.guardandoReprogramacion.set(true);
+    this.errorVisitas.set('');
+    this.visitsService.solicitarReprogramacion(visita.idVisita, {
+      fechaPropuesta: raw.fechaPropuesta,
+      horaInicioPropuesta: raw.horaInicioPropuesta,
+      horaFinPropuesta: raw.horaFinPropuesta,
+      motivo: raw.motivo.trim(),
+    }).subscribe({
+      next: () => {
+        this.guardandoReprogramacion.set(false);
+        this.reprogramandoVisitaId.set(null);
+        this.reprogramForm.reset({ fechaPropuesta: '', horaInicioPropuesta: '', horaFinPropuesta: '', motivo: '' });
+        this.mensajeExito.set('Solicitud de reprogramación enviada. La contraparte debe aceptarla.');
+        const idSolicitud = this.detalleAbierto()?.idSolicitud;
+        if (idSolicitud) this.cargarVisitas(idSolicitud);
+        this.notificationsService.refrescarContador();
+      },
+      error: (err: unknown) => { this.guardandoReprogramacion.set(false); this.errorVisitas.set(mensajeDeError(err, 'No se pudo solicitar la reprogramación.')); },
+    });
+  }
+
+  protected responderReprogramacion(visita: VisitaPreviaItem, rep: ReprogramacionVisitaItem, decision: 'ACEPTADA' | 'RECHAZADA'): void {
+    if (this.respuestaReprogramacionId()) return;
+    this.respuestaReprogramacionId.set(rep.idReprogramacion);
+    this.errorVisitas.set('');
+    this.visitsService.responderReprogramacion(visita.idVisita, rep.idReprogramacion, { decision }).subscribe({
+      next: (res) => {
+        this.respuestaReprogramacionId.set(null);
+        this.mensajeExito.set(res.estado === 'ACEPTADA' ? 'Reprogramación aceptada. La visita fue actualizada.' : 'La propuesta de reprogramación fue rechazada.');
+        const idSolicitud = this.detalleAbierto()?.idSolicitud;
+        if (idSolicitud) this.cargarVisitas(idSolicitud);
+        this.notificationsService.refrescarContador();
+      },
+      error: (err: unknown) => { this.respuestaReprogramacionId.set(null); this.errorVisitas.set(mensajeDeError(err, 'No se pudo responder la reprogramación.')); },
+    });
+  }
+
+  protected cancelarReprogramacion(visita: VisitaPreviaItem, rep: ReprogramacionVisitaItem): void {
+    if (this.respuestaReprogramacionId()) return;
+    this.respuestaReprogramacionId.set(rep.idReprogramacion);
+    this.errorVisitas.set('');
+    this.visitsService.cancelarReprogramacion(visita.idVisita, rep.idReprogramacion).subscribe({
+      next: () => {
+        this.respuestaReprogramacionId.set(null);
+        this.mensajeExito.set('Propuesta de reprogramación cancelada.');
+        const idSolicitud = this.detalleAbierto()?.idSolicitud;
+        if (idSolicitud) this.cargarVisitas(idSolicitud);
+        this.notificationsService.refrescarContador();
+      },
+      error: (err: unknown) => { this.respuestaReprogramacionId.set(null); this.errorVisitas.set(mensajeDeError(err, 'No se pudo cancelar la reprogramación.')); },
+    });
+  }
+
+  protected reprogramacionPendiente(visita: VisitaPreviaItem): ReprogramacionVisitaItem | null {
+    return (visita.reprogramaciones ?? []).find((r) => r.estado === 'PENDIENTE') ?? null;
+  }
+
+  protected esSolicitanteVisita(visita: VisitaPreviaItem): boolean {
+    const usuarioId = this.usuarioId();
+    return !!usuarioId && visita.solicitante?.idUsuario === usuarioId;
+  }
+
+  protected esSolicitanteReprogramacion(reprogramacion: ReprogramacionVisitaItem): boolean {
+    const usuarioId = this.usuarioId();
+    return !!usuarioId && reprogramacion.solicitante?.idUsuario === usuarioId;
   }
 
   protected responderCotizacion(

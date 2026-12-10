@@ -37,8 +37,12 @@ export class NotificationsComponent implements OnInit, OnDestroy {
   protected readonly error = signal('');
   protected readonly mensaje = signal('');
   private readonly formateadorFecha = new Intl.DateTimeFormat('es-BO', {
-    day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit', timeZone: 'America/La_Paz',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'America/La_Paz',
   });
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -269,6 +273,7 @@ export class NotificationsComponent implements OnInit, OnDestroy {
       INCREMENTO_COTIZACION: 'Incremento de precio',
       INCREMENTO_PRECIO: 'Incremento de precio',
       VISITA_PREVIA: 'Visita previa',
+      REPROGRAMACION_VISITA: 'Reprogramación de visita',
       PROGRAMACION: 'Servicio programado',
       ANTICIPO_REGISTRADO: 'Anticipo (25%)',
       PAGO_FINAL_REGISTRADO: 'Pago final',
@@ -308,6 +313,7 @@ export class NotificationsComponent implements OnInit, OnDestroy {
       case 'INCREMENTO_PRECIO':
         return 'chip chip--superadmin';
       case 'VISITA_PREVIA':
+      case 'REPROGRAMACION_VISITA':
       case 'ANTICIPO_REGISTRADO':
       case 'RECLAMO_RESUELTO':
       case 'VALIDACION_PERFIL':
@@ -426,17 +432,30 @@ export class NotificationsComponent implements OnInit, OnDestroy {
       };
     }
 
-    if (entidad === 'visita_previa' || entidad === 'visitas_previas' || item.tipo === 'VISITA_PREVIA') {
+    if (
+      entidad === 'visita_previa' ||
+      entidad === 'visitas_previas' ||
+      entidad === 'reprogramacion_visita' ||
+      item.tipo === 'VISITA_PREVIA' ||
+      item.tipo === 'REPROGRAMACION_VISITA'
+    ) {
+      const esReprogramacion =
+        entidad === 'reprogramacion_visita' ||
+        item.tipo === 'REPROGRAMACION_VISITA';
+      const etiquetaBoton = esReprogramacion
+        ? 'Ir a reprogramaciones'
+        : 'Ver visitas previas';
+
       return rolActivo === 'TRABAJADOR'
         ? {
             ruta: '/worker-requests',
             rolRequerido: 'TRABAJADOR',
-            etiquetaBoton: 'Ver visitas previas',
+            etiquetaBoton,
           }
         : {
             ruta: '/requests',
             rolRequerido: 'CLIENTE',
-            etiquetaBoton: 'Ver visitas previas',
+            etiquetaBoton,
           };
     }
 

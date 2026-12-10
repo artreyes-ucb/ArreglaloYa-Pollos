@@ -16,8 +16,170 @@
   @if (mensaje()) {
     <div class="alert alert--success" role="status">{{ mensaje() }}</div>
   }
-  @if (error()) {
+  @if (error() && !modalActivo()) {
     <div class="alert alert--error" role="alert">{{ error() }}</div>
+  }
+  @if (errorIncrementos()) {
+    <div class="alert alert--error" role="alert">{{ errorIncrementos() }}</div>
+  }
+
+  @if (rolActivo() === 'TRABAJADOR' && miReputacion(); as rep) {
+    <div class="card" style="margin-bottom: 1rem;">
+      <div class="card__body">
+        <strong>Mi reputación profesional (CU-08):</strong>
+        @if (rep.totalEvaluaciones === 0) {
+          <span class="text-muted"> Aún no tienes calificaciones registradas.</span>
+        } @else {
+          <span>
+            ⭐ <strong>{{ rep.promedioCalificacion | number: '1.1-2' }} / 5.0</strong>
+            ({{ rep.totalEvaluaciones }} {{ rep.totalEvaluaciones === 1 ? 'evaluación' : 'evaluaciones' }})
+          </span>
+          <button
+            class="btn btn--secondary btn--sm"
+            type="button"
+            style="margin-left: 0.75rem;"
+            (click)="verReputacionTrabajador(rep.idTrabajador, auth.usuario()?.nombres + ' ' + auth.usuario()?.apellidos)"
+          >
+            Ver mis reseñas
+          </button>
+        }
+      </div>
+    </div>
+  }
+
+  <!-- Filtros y Contadores (CU-07 / CU-19 / CU-21) -->
+  @if (!cargando() && servicios().length > 0) {
+    <div class="actions-bar" style="margin-bottom: 1rem; flex-wrap: wrap;">
+      <button
+        type="button"
+        class="btn btn--sm"
+        [class.btn--primary]="filtroActivo() === 'TODOS'"
+        [class.btn--secondary]="filtroActivo() !== 'TODOS'"
+        (click)="filtroActivo.set('TODOS')"
+      >
+        Todos ({{ contadores().total }})
+      </button>
+      <button
+        type="button"
+        class="btn btn--sm"
+        [class.btn--primary]="filtroActivo() === 'PENDIENTES_CIERRE'"
+        [class.btn--secondary]="filtroActivo() !== 'PENDIENTES_CIERRE'"
+        (click)="filtroActivo.set('PENDIENTES_CIERRE')"
+      >
+        Activos / En proceso ({{ contadores().pendientesCierre }})
+      </button>
+      <button
+        type="button"
+        class="btn btn--sm"
+        [class.btn--primary]="filtroActivo() === 'PAGOS_DISCREPANTES'"
+        [class.btn--secondary]="filtroActivo() !== 'PAGOS_DISCREPANTES'"
+        (click)="filtroActivo.set('PAGOS_DISCREPANTES')"
+      >
+        Pagos discrepantes ({{ contadores().discrepantes }})
+      </button>
+      <button
+        type="button"
+        class="btn btn--sm"
+        [class.btn--primary]="filtroActivo() === 'CON_RECLAMOS_ABIERTOS'"
+        [class.btn--secondary]="filtroActivo() !== 'CON_RECLAMOS_ABIERTOS'"
+        (click)="filtroActivo.set('CON_RECLAMOS_ABIERTOS')"
+      >
+        Reclamos abiertos ({{ contadores().reclamosAbiertos }})
+      </button>
+      <button
+        type="button"
+        class="btn btn--sm"
+        [class.btn--primary]="filtroActivo() === 'CON_REEMBOLSOS_PENDIENTES'"
+        [class.btn--secondary]="filtroActivo() !== 'CON_REEMBOLSOS_PENDIENTES'"
+        (click)="filtroActivo.set('CON_REEMBOLSOS_PENDIENTES')"
+      >
+        Reembolsos pendientes ({{ contadores().reembolsosPendientes }})
+      </button>
+    </div>
+  }
+
+  <!-- Bandeja consolidada para Administración (CU-07 / CU-19 / HU-F17) -->
+  @if (esAdmin() && !cargando()) {
+    <article class="card" style="margin-bottom: 1rem;">
+      <div class="card__body stack">
+        <div class="service-card__header">
+          <strong>Gestión Administrativa de Reclamos ({{ reclamosAdmin().length }})</strong>
+          <div class="field" style="margin: 0; min-width: 220px;">
+            <select
+              [value]="filtroEstadoReclamoAdmin()"
+              (change)="filtroEstadoReclamoAdmin.set($any($event.target).value)"
+            >
+              <option value="TODOS">Todos los reclamos ({{ reclamosAdmin().length }})</option>
+              <option value="ABIERTO">Abiertos</option>
+              <option value="EN_REVISION">En revisión</option>
+              <option value="RESUELTO">Resueltos</option>
+              <option value="RECHAZADO">Rechazados</option>
+              <option value="CERRADO">Cerrados</option>
+            </select>
+          </div>
+        </div>
+
+        @if (reclamosAdminFiltrados().length === 0) {
+          <p class="text-muted">No hay reclamos para el estado seleccionado.</p>
+        }
+
+        @for (rec of reclamosAdminFiltrados(); track rec.idReclamo) {
+          <div class="sub-box sub-box--danger pago-row">
+            <div>
+              <span class="badge">{{ rec.estado }}</span>
+              <strong> Reclamo:</strong> {{ rec.descripcion }}
+              @if (rec.resolucion) {
+                <div class="field__hint"><strong>Resolución:</strong> {{ rec.resolucion }}</div>
+              }
+            </div>
+            @if (rec.estado === 'ABIERTO' || rec.estado === 'EN_REVISION') {
+              <button class="btn btn--secondary btn--sm" type="button" (click)="abrirResolverReclamo(rec)">
+                Resolver reclamo
+              </button>
+            }
+          </div>
+        }
+
+        <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 0.25rem 0;" />
+
+        <div class="service-card__header">
+          <strong>Gestión Administrativa de Reembolsos ({{ reembolsosAdmin().length }})</strong>
+          <div class="field" style="margin: 0; min-width: 220px;">
+            <select
+              [value]="filtroEstadoReembolsoAdmin()"
+              (change)="filtroEstadoReembolsoAdmin.set($any($event.target).value)"
+            >
+              <option value="TODOS">Todos los reembolsos ({{ reembolsosAdmin().length }})</option>
+              <option value="PENDIENTE">Pendientes</option>
+              <option value="APROBADO">Aprobados</option>
+              <option value="COMPLETADO">Completados</option>
+              <option value="RECHAZADO">Rechazados</option>
+            </select>
+          </div>
+        </div>
+
+        @if (reembolsosAdminFiltrados().length === 0) {
+          <p class="text-muted">No hay solicitudes de reembolso para el estado seleccionado.</p>
+        }
+
+        @for (reemb of reembolsosAdminFiltrados(); track reemb.idReembolso) {
+          <div class="sub-box sub-box--warn pago-row">
+            <div>
+              <span class="badge">{{ reemb.estado }}</span>
+              <strong> Reembolso Bs. {{ reemb.montoSolicitado }}:</strong> {{ reemb.motivo }}
+              @if (reemb.observacionAdmin) {
+                <div class="field__hint"><strong>Observación:</strong> {{ reemb.observacionAdmin }}</div>
+              }
+            </div>
+            @if (reemb.estado === 'PENDIENTE') {
+              <button class="btn btn--primary btn--sm" type="button" (click)="abrirResolverReembolso(reemb)">
+                Resolver reembolso
+              </button>
+            }
+          </div>
+        }
+      </div>
+    </article>
   }
 
   @if (cargando()) {
@@ -31,7 +193,10 @@
     </div>
   } @else {
     <div class="services-list">
-      @for (sp of servicios(); track sp.idProgramacion) {
+      @if (serviciosFiltrados().length === 0) {
+        <p class="text-muted">No hay servicios que coincidan con el filtro seleccionado.</p>
+      }
+      @for (sp of serviciosFiltrados(); track sp.idProgramacion) {
         <article class="card service-card">
           <div class="service-card__header">
             <div class="inline-stack">
@@ -48,7 +213,17 @@
 
           <div class="meta-row">
             <span><strong>Cliente:</strong> {{ sp.cliente.nombre }}</span>
-            <span><strong>Trabajador:</strong> {{ sp.trabajador.nombre }}</span>
+            <span>
+              <strong>Trabajador:</strong> {{ sp.trabajador.nombre }}
+              <button
+                class="btn btn--secondary btn--sm"
+                type="button"
+                style="margin-left: 0.4rem; padding: 0.15rem 0.5rem; font-size: 0.78rem;"
+                (click)="verReputacionTrabajador(sp.trabajador.idUsuario, sp.trabajador.nombre)"
+              >
+                Ver reputación
+              </button>
+            </span>
             <span><strong>Cita:</strong> {{ sp.fechaServicio }} ({{ sp.horaInicio.slice(0, 5) }} - {{ sp.horaFin.slice(0, 5) }})</span>
           </div>
 
@@ -80,15 +255,65 @@
                       Trabajador: {{ p.confirmadoTrabajador ? 'Confirmó Bs. ' + p.montoReportadoTrabajador : 'Pendiente' }}
                     </div>
                   </div>
-                  @if ((rolActivo() === 'CLIENTE' && !p.confirmadoCliente) || (rolActivo() === 'TRABAJADOR' && !p.confirmadoTrabajador)) {
+                  @if (
+                    p.estado !== 'CONCILIADO' &&
+                    ((rolActivo() === 'CLIENTE' && (!p.confirmadoCliente || p.estado === 'DISCREPANTE')) ||
+                      (rolActivo() === 'TRABAJADOR' && (!p.confirmadoTrabajador || p.estado === 'DISCREPANTE')))
+                  ) {
                     <button class="btn btn--primary btn--sm" type="button" (click)="abrirModal('confirmarPago', sp, p)">
-                      Confirmar pago
+                      {{ p.estado === 'DISCREPANTE' ? 'Re-confirmar monto' : 'Confirmar pago' }}
+                    </button>
+                  }
+                  @if (esAdmin() && p.estado === 'DISCREPANTE') {
+                    <button class="btn btn--secondary btn--sm" type="button" (click)="abrirModal('resolverDiscrepancia', sp, p)">
+                      Conciliar discrepancia
                     </button>
                   }
                 </div>
               }
             }
           </div>
+
+          <!-- Incrementos de precio (CU-03 / RF-11 / RN-07) -->
+          @if (sp.idCotizacion) {
+            <div class="sub-box">
+              <h3>Incrementos de precio</h3>
+              @if (cargandoIncrementos()) {
+                <p class="text-muted">Cargando incrementos…</p>
+              } @else if (incrementosDe(sp).length === 0) {
+                <p class="text-muted">Sin incrementos solicitados.</p>
+              } @else {
+                @for (inc of incrementosDe(sp); track inc.idIncremento) {
+                  <div class="pago-row">
+                    <div>
+                      <span class="badge" [class.badge--activo]="inc.estado === 'APROBADO'" [class.badge--inactivo]="inc.estado === 'RECHAZADO'">
+                        {{ inc.estado }}
+                      </span>
+                      <strong> {{ inc.motivo }}</strong>
+                      <div class="field__hint">
+                        Precio anterior: Bs. {{ inc.precioAnterior | number: '1.2-2' }} ·
+                        Incremento: Bs. {{ inc.montoIncremento | number: '1.2-2' }} ·
+                        Nuevo total: Bs. {{ inc.precioNuevo | number: '1.2-2' }}
+                        @if (inc.conceptosAdicionales?.detalle) {
+                          · Detalle: {{ inc.conceptosAdicionales?.detalle }}
+                        }
+                      </div>
+                    </div>
+                    @if (rolActivo() === 'CLIENTE' && inc.estado === 'PENDIENTE') {
+                      <div class="inline-stack">
+                        <button class="btn btn--primary btn--sm" type="button" [disabled]="incrementoRespondiendo() !== null" (click)="responderIncremento(inc, 'APROBADO')">
+                          Aprobar
+                        </button>
+                        <button class="btn btn--danger-ghost btn--sm" type="button" [disabled]="incrementoRespondiendo() !== null" (click)="responderIncremento(inc, 'RECHAZADO')">
+                          Rechazar
+                        </button>
+                      </div>
+                    }
+                  </div>
+                }
+              }
+            </div>
+          }
 
           <!-- Comisión del 5% / 95% (CU-20 / RN-09) -->
           @if (sp.comision; as com) {
@@ -135,7 +360,7 @@
                       <div class="field__hint"><strong>Resolución:</strong> {{ rec.resolucion }}</div>
                     }
                   </div>
-                  @if (esAdmin() && rec.estado !== 'CERRADO') {
+                  @if (esAdmin() && (rec.estado === 'ABIERTO' || rec.estado === 'EN_REVISION')) {
                     <button class="btn btn--secondary btn--sm" type="button" (click)="abrirResolverReclamo(rec)">
                       Resolver
                     </button>
@@ -191,6 +416,11 @@
                   Marcar como terminado
                 </button>
               }
+              @if (sp.idCotizacion && !incrementoPendiente(sp) && sp.estado !== 'CANCELADO' && sp.estado !== 'COMPLETADO') {
+                <button class="btn btn--secondary btn--sm" type="button" (click)="abrirModal('incremento', sp)">
+                  Solicitar incremento de precio
+                </button>
+              }
               @if (sp.estado === 'PROGRAMADO' || sp.estado === 'EN_PROCESO') {
                 <button class="btn btn--danger-ghost btn--sm" type="button" (click)="abrirModal('cancelar', sp)">
                   Cancelar servicio
@@ -214,23 +444,35 @@
             @case ('anticipo') { Registrar anticipo del 25 % }
             @case ('pagoFinal') { Registrar pago final }
             @case ('confirmarPago') { Confirmar pago bilateral }
+            @case ('resolverDiscrepancia') { Conciliar discrepancia de pago (Admin) }
             @case ('cancelar') { Cancelar servicio contratado }
             @case ('reembolso') { Solicitar reembolso de anticipo }
             @case ('evaluar') { Calificar trabajador (1–5) }
             @case ('reclamo') { Presentar reclamo formal }
+            @case ('incremento') { Solicitar incremento de precio }
             @case ('resolverReclamo') { Resolver reclamo (Admin) }
             @case ('resolverReembolso') { Resolver reembolso (Admin) }
+            @case ('reputacion') { Reputación y reseñas — {{ reputacionTrabajadorNombre() }} }
           }
         </h2>
         <button class="modal__close" type="button" (click)="cerrarModal()">×</button>
       </div>
 
       <div class="modal__body">
+        @if (error()) {
+          <div class="alert alert--error" role="alert" style="margin-bottom: 0.75rem;">{{ error() }}</div>
+        }
+
         @if (modalActivo() === 'anticipo') {
           <form [formGroup]="formAnticipo" (ngSubmit)="enviarAnticipo()" class="stack">
             <div class="field">
               <label>Precio total acordado (Bs.)</label>
               <input type="number" step="0.01" formControlName="precioAcordado" />
+              @if (servicioSeleccionado()?.precioBloqueadoPorCotizacion) {
+                <span class="field__hint">
+                  Monto fijado por la cotización aceptada (protegido contra alteraciones).
+                </span>
+              }
               <span class="field__hint">
                 Anticipo calculado (25 %): <strong>Bs. {{ (formAnticipo.controls.precioAcordado.value * 0.25) | number: '1.2-2' }}</strong>
               </span>
@@ -257,12 +499,20 @@
           </form>
         }
 
-        @if (modalActivo() === 'confirmarPago') {
+        @if (modalActivo() === 'confirmarPago' || modalActivo() === 'resolverDiscrepancia') {
           <form [formGroup]="formConfirmarPago" (ngSubmit)="enviarConfirmacionPago()" class="stack">
             <div class="field">
-              <label>Monto que confirmas haber pagado / recibido (Bs.)</label>
+              <label>
+                {{ modalActivo() === 'resolverDiscrepancia'
+                  ? 'Monto verificado por administración (Bs.)'
+                  : 'Monto que confirmas haber pagado / recibido (Bs.)' }}
+              </label>
               <input type="number" step="0.01" formControlName="montoReportado" />
-              <span class="field__hint">Si coincide con la otra parte, el estado pasará a CONCILIADO; si difiere, a DISCREPANTE.</span>
+              <span class="field__hint">
+                {{ modalActivo() === 'resolverDiscrepancia'
+                  ? 'Al guardar, el pago pasará directamente a CONCILIADO con este monto oficial.'
+                  : 'Si coincide con la otra parte, el estado pasará a CONCILIADO; si difiere, a DISCREPANTE.' }}
+              </span>
             </div>
             <div class="field">
               <label>Referencia (opcional)</label>
@@ -277,6 +527,7 @@
             <div class="field">
               <label>Motivo *</label>
               <textarea rows="3" formControlName="motivo" placeholder="Describe el motivo..."></textarea>
+              <span class="field__hint">Mínimo 5 caracteres ({{ formMotivo.controls.motivo.value.trim().length }}/5).</span>
             </div>
             <button class="btn btn--danger" type="submit" [disabled]="procesando()">Confirmar</button>
           </form>
@@ -307,12 +558,47 @@
             <div class="field">
               <label>Descripción del problema *</label>
               <textarea rows="4" formControlName="descripcion" placeholder="Explica el inconveniente con el servicio..."></textarea>
+              <span class="field__hint">Mínimo 10 caracteres ({{ formReclamo.controls.descripcion.value.trim().length }}/10).</span>
             </div>
             <div class="field">
               <label>URL de evidencia / fotografía (opcional)</label>
               <input type="text" formControlName="evidenciaUrl" placeholder="https://..." />
             </div>
             <button class="btn btn--danger" type="submit" [disabled]="procesando()">Enviar reclamo</button>
+          </form>
+        }
+
+        @if (modalActivo() === 'incremento') {
+          <form [formGroup]="formIncremento" (ngSubmit)="enviarIncremento()" class="stack">
+            <p class="field__hint">
+              Precio actual del servicio:
+              <strong>Bs. {{ precioActualServicio(servicioSeleccionado()) | number: '1.2-2' }}</strong>.
+              El cliente deberá aprobar el incremento antes de que se aplique.
+            </p>
+            <div class="field">
+              <label>Monto adicional (Bs.) *</label>
+              <input type="number" step="0.01" min="0.01" formControlName="montoIncremento" />
+              @if (formIncremento.controls.montoIncremento.touched && formIncremento.controls.montoIncremento.invalid) {
+                <span class="field__hint">Introduce un monto mayor a cero.</span>
+              }
+            </div>
+            <div class="field">
+              <label>Motivo *</label>
+              <input type="text" formControlName="motivo" placeholder="Ej. Materiales adicionales requeridos" />
+            </div>
+            <div class="field">
+              <label>Detalle (opcional)</label>
+              <textarea rows="3" formControlName="detalle" placeholder="Explica qué justifica el incremento..."></textarea>
+            </div>
+            <div class="sub-box sub-box--info">
+              Nuevo total estimado:
+              <strong>
+                Bs. {{ (precioActualServicio(servicioSeleccionado()) + formIncremento.controls.montoIncremento.value) | number: '1.2-2' }}
+              </strong>
+            </div>
+            <button class="btn btn--primary" type="submit" [disabled]="procesando()">
+              Solicitar incremento
+            </button>
           </form>
         }
 
@@ -330,6 +616,7 @@
             <div class="field">
               <label>Resolución administrativa *</label>
               <textarea rows="3" formControlName="resolucion"></textarea>
+              <span class="field__hint">Mínimo 5 caracteres ({{ formResolverReclamo.controls.resolucion.value.trim().length }}/5).</span>
             </div>
             <button class="btn btn--primary" type="submit" [disabled]="procesando()">Guardar resolución</button>
           </form>
@@ -351,6 +638,46 @@
             </div>
             <button class="btn btn--primary" type="submit" [disabled]="procesando()">Guardar decisión</button>
           </form>
+        }
+
+        @if (modalActivo() === 'reputacion') {
+          @if (!reputacionSeleccionada()) {
+            <p class="text-muted">Cargando historial de calificaciones…</p>
+          } @else if (reputacionSeleccionada(); as rep) {
+            <div class="stack">
+              <div class="sub-box sub-box--info">
+                @if (rep.totalEvaluaciones === 0) {
+                  <strong>Sin evaluaciones registradas aún</strong>
+                } @else {
+                  <strong>Promedio general:</strong> ⭐ {{ rep.promedioCalificacion | number: '1.1-2' }} / 5.0
+                  ({{ rep.totalEvaluaciones }} {{ rep.totalEvaluaciones === 1 ? 'reseña' : 'reseñas' }})
+                  <div class="field__hint" style="margin-top: 0.35rem;">
+                    5★: {{ rep.distribucion[5] || 0 }} |
+                    4★: {{ rep.distribucion[4] || 0 }} |
+                    3★: {{ rep.distribucion[3] || 0 }} |
+                    2★: {{ rep.distribucion[2] || 0 }} |
+                    1★: {{ rep.distribucion[1] || 0 }}
+                  </div>
+                }
+              </div>
+
+              @if (rep.resenasRecientes.length > 0) {
+                <div class="stack">
+                  @for (r of rep.resenasRecientes; track r.idEvaluacion) {
+                    <div class="sub-box">
+                      <div>
+                        <strong>{{ r.puntuacion }} / 5 ★</strong> · {{ r.clienteNombre }}
+                        <span class="chip">{{ r.categoria }}</span>
+                      </div>
+                      @if (r.comentario) {
+                        <p style="margin: 0.35rem 0 0;">"{{ r.comentario }}"</p>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
         }
       </div>
     </div>
