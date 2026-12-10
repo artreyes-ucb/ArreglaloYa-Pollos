@@ -3,8 +3,12 @@ jest.mock('@nestjs/typeorm', () => ({
 }));
 
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
 import { Rol } from '../common/enums/rol.enum';
+import { HistorialSolicitud } from '../entities/historial-solicitud.entity';
+import { ServicioProgramado } from '../entities/servicio-programado.entity';
+import { SolicitudServicio } from '../entities/solicitud-servicio.entity';
 import { Usuario } from '../entities/usuario.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from './payments.service';
@@ -50,6 +54,7 @@ describe('PaymentsService (Bloque 3 - Pruebas Unitarias)', () => {
   let evaluacionRepo: Record<string, jest.Mock>;
   let reclamoRepo: Record<string, jest.Mock>;
   let auditService: { registrarEvento: jest.Mock };
+  let dataSource: { transaction: jest.Mock };
   let notificationsService: {
     crearNotificacion: jest.Mock;
     crearNotificacionesMasivas: jest.Mock;
@@ -105,6 +110,27 @@ describe('PaymentsService (Bloque 3 - Pruebas Unitarias)', () => {
       save: jest.fn((r: unknown) => Promise.resolve(r)),
     };
     auditService = { registrarEvento: jest.fn().mockResolvedValue(undefined) };
+    const historialRepo = {
+      create: jest.fn((h: Record<string, unknown>) => h),
+      save: jest.fn((h: unknown) => Promise.resolve(h)),
+    };
+    dataSource = {
+      transaction: jest.fn(
+        async (
+          cb: (manager: {
+            getRepository: (entidad: unknown) => unknown;
+          }) => Promise<unknown>,
+        ) =>
+          cb({
+            getRepository: (entidad: unknown) => {
+              if (entidad === ServicioProgramado) return servicioRepo;
+              if (entidad === SolicitudServicio) return solicitudRepo;
+              if (entidad === HistorialSolicitud) return historialRepo;
+              return { save: jest.fn(), create: jest.fn() };
+            },
+          }),
+      ),
+    };
     notificationsService = {
       crearNotificacion: jest.fn().mockResolvedValue({}),
       crearNotificacionesMasivas: jest.fn().mockResolvedValue(undefined),
@@ -118,6 +144,7 @@ describe('PaymentsService (Bloque 3 - Pruebas Unitarias)', () => {
       reembolsoRepo as never,
       evaluacionRepo as never,
       reclamoRepo as never,
+      dataSource as unknown as DataSource,
       auditService as unknown as AuditService,
       notificationsService as unknown as NotificationsService,
     );
