@@ -31,9 +31,10 @@ export class NotificationsController {
 
   @Get()
   @ApiOperation({
-    summary: 'Listar notificaciones internas del usuario autenticado (HU-F21 y CU-25)',
+    summary:
+      'Listar notificaciones internas del usuario autenticado (HU-F21 y CU-25)',
     description:
-      'Devuelve el historial de avisos con filtros opcionales por tipo, texto y estado de lectura.',
+      'Devuelve el historial de avisos vinculados a solicitudes, cotizaciones, visitas, servicios, pagos y reclamos con filtros opcionales por tipo, texto y estado de lectura.',
   })
   @ApiResponse({
     status: 200,
@@ -63,7 +64,8 @@ export class NotificationsController {
 
   @Patch('preferences')
   @ApiOperation({
-    summary: 'Actualizar configuración de preferencias de notificaciones del usuario',
+    summary:
+      'Actualizar configuración de preferencias de notificaciones del usuario',
   })
   @ApiResponse({
     status: 200,

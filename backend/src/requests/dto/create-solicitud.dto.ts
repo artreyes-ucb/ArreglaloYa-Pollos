@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -41,6 +41,7 @@ export class CreateSolicitudDto {
     minLength: 10,
     maxLength: 2000,
   })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'La descripción es obligatoria' })
   @MinLength(10, {
     message: 'Describe el trabajo requerido con al menos 10 caracteres',
@@ -57,6 +58,7 @@ export class CreateSolicitudDto {
     minLength: 3,
     maxLength: 200,
   })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'La ubicación general es obligatoria' })
   @MinLength(3, {
     message: 'Indica una ubicación general de al menos 3 caracteres',

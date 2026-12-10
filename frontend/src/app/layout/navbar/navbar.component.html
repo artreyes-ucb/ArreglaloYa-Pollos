@@ -46,6 +46,13 @@
           </a>
         }
         @if (auth.usuario()?.rolActivo === 'TRABAJADOR') {
+          <a
+            routerLink="/worker-profile"
+            routerLinkActive="activo"
+            (click)="cerrarMenu()"
+          >
+            Mi perfil profesional
+          </a>
           <a routerLink="/worker-requests" routerLinkActive="activo" (click)="cerrarMenu()">
             Buscar solicitudes
           </a>
@@ -66,7 +73,7 @@
             </span>
           }
         </a>
-        @if (auth.esSuperadmin()) {
+        @if (auth.esAdminOSuperadmin()) {
           <a routerLink="/superadmin" routerLinkActive="activo" (click)="cerrarMenu()">
             Superadministración
           </a>

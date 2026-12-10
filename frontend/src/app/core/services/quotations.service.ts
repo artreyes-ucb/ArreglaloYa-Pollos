@@ -7,7 +7,10 @@ import { environment } from '../../../environments/environment';
 import {
   CotizacionItem,
   CrearCotizacionPayload,
+  CrearIncrementoCotizacionPayload,
+  IncrementoCotizacionItem,
   ResponderCotizacionPayload,
+  ResponderIncrementoCotizacionPayload,
 } from '../models/quotations.models';
 
 @Injectable({ providedIn: 'root' })
@@ -31,6 +34,32 @@ export class QuotationsService {
   ): Observable<CotizacionItem> {
     return this.http.patch<CotizacionItem>(
       `${this.baseUrl}/${idCotizacion}/response`,
+      payload,
+    );
+  }
+
+  crearIncremento(
+    idCotizacion: string,
+    payload: CrearIncrementoCotizacionPayload,
+  ): Observable<IncrementoCotizacionItem> {
+    return this.http.post<IncrementoCotizacionItem>(
+      `${this.baseUrl}/${idCotizacion}/increments`,
+      payload,
+    );
+  }
+
+  listarIncrementos(idSolicitud: string): Observable<IncrementoCotizacionItem[]> {
+    return this.http.get<IncrementoCotizacionItem[]>(
+      `${this.baseUrl}/request/${idSolicitud}/increments`,
+    );
+  }
+
+  responderIncremento(
+    idIncremento: string,
+    payload: ResponderIncrementoCotizacionPayload,
+  ): Observable<IncrementoCotizacionItem> {
+    return this.http.patch<IncrementoCotizacionItem>(
+      `${this.baseUrl}/increments/${idIncremento}/response`,
       payload,
     );
   }

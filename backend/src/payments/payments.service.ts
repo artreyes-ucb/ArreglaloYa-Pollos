@@ -62,12 +62,14 @@ export class PaymentsService {
   async listarMisServicios(usuario: Usuario) {
     const qb = this.servicioRepo
       .createQueryBuilder('sp')
+      .leftJoinAndSelect('sp.cotizacion', 'cotizacion')
       .leftJoinAndSelect('sp.solicitud', 'solicitud')
       .leftJoinAndSelect('solicitud.cliente', 'cliente')
       .leftJoinAndSelect('solicitud.categoria', 'categoria')
       .leftJoinAndSelect('solicitud.zona', 'zona')
       .leftJoinAndSelect('sp.perfil', 'perfil')
       .leftJoinAndSelect('perfil.usuario', 'trabajador')
+      .leftJoinAndSelect('sp.cotizacion', 'cotizacion')
       .orderBy('sp.fechaCreacion', 'DESC');
 
     if (usuario.rolActivo === Rol.CLIENTE) {
@@ -105,12 +107,27 @@ export class PaymentsService {
       throw new BadRequestException('El anticipo del 25% ya fue registrado para este servicio');
     }
 
-    const montoAnticipo = Number((dto.precioAcordado * PORCENTAJE_ANTICIPO).toFixed(2));
+    const precioBaseCotizacion = sp.cotizacion
+      ? Number(sp.cotizacion.precioTotal)
+      : Number(sp.precioAcordado);
 
-    sp.precioAcordado = dto.precioAcordado.toFixed(2);
+    let precioFinalAcordado = Number(dto.precioAcordado);
+    if (precioBaseCotizacion > 0) {
+      if (Math.abs(precioFinalAcordado - precioBaseCotizacion) >= 0.01) {
+        throw new BadRequestException(
+          `El precio acordado debe coincidir con la cotización aceptada (Bs. ${precioBaseCotizacion.toFixed(2)})`,
+        );
+      }
+      precioFinalAcordado = precioBaseCotizacion;
+    }
+
+    const montoAnticipo = Number((precioFinalAcordado * PORCENTAJE_ANTICIPO).toFixed(2));
+
+    sp.precioAcordado = precioFinalAcordado.toFixed(2);
     await this.servicioRepo.save(sp);
 
     const pago = this.pagoRepo.create({
+      cotizacion: sp.cotizacion ?? null,
       solicitud: sp.solicitud,
       idProgramacion: sp.idProgramacion,
       programacion: sp,
@@ -150,6 +167,9 @@ export class PaymentsService {
   /**
    * Registrar pago final del servicio (saldo restante).
    */
+  /**
+   * Registrar pago final del servicio (saldo restante).
+   */
   async registrarPagoFinal(
     usuario: Usuario,
     idProgramacion: string,
@@ -158,8 +178,24 @@ export class PaymentsService {
     const sp = await this.obtenerServicioConRelaciones(idProgramacion);
     this.verificarClienteDelServicio(sp, usuario);
 
-    if (sp.estado === 'CANCELADO') {
-      throw new BadRequestException('No se puede registrar pago en un servicio cancelado');
+    if (sp.estado === 'CANCELADO' || sp.estado === 'COMPLETADO') {
+      throw new BadRequestException(
+        `No se puede registrar pago final en un servicio en estado ${sp.estado}`,
+      );
+    }
+
+    const anticipo = await this.pagoRepo.findOne({
+      where: { idProgramacion, tipo: 'ANTICIPO_25' },
+    });
+    if (!anticipo) {
+      throw new BadRequestException(
+        'Debes registrar y conciliar el anticipo del 25% antes de registrar el pago final',
+      );
+    }
+    if (anticipo.estado !== 'CONCILIADO') {
+      throw new BadRequestException(
+        `El anticipo del 25% debe estar CONCILIADO por ambas partes antes de registrar el pago final (estado actual: ${anticipo.estado})`,
+      );
     }
 
     const pagoFinalExistente = await this.pagoRepo.findOne({
@@ -169,7 +205,22 @@ export class PaymentsService {
       throw new BadRequestException('El pago final ya fue registrado para este servicio');
     }
 
+    const precioAcordado = sp.cotizacion
+      ? Number(sp.cotizacion.precioTotal)
+      : Number(sp.precioAcordado);
+
+    if (precioAcordado > 0) {
+      const saldoEsperado = Number((precioAcordado - Number(anticipo.monto)).toFixed(2));
+      const montoIngresado = Number(dto.monto);
+      if (Math.abs(montoIngresado - saldoEsperado) >= 0.01) {
+        throw new BadRequestException(
+          `El monto del pago final debe cubrir exactamente el saldo pendiente (Bs. ${saldoEsperado.toFixed(2)})`,
+        );
+      }
+    }
+
     const pago = this.pagoRepo.create({
+      cotizacion: sp.cotizacion ?? null,
       solicitud: sp.solicitud,
       idProgramacion: sp.idProgramacion,
       programacion: sp,
@@ -234,6 +285,10 @@ export class PaymentsService {
       throw new ForbiddenException('No participas en este servicio para confirmar el pago');
     }
 
+    if (pago.estado === 'CONCILIADO') {
+      throw new BadRequestException('Este pago ya se encuentra CONCILIADO y no admite modificaciones');
+    }
+
     const ahora = new Date();
     if (esCliente && usuario.rolActivo === Rol.CLIENTE) {
       pago.montoReportadoCliente = dto.montoReportado.toFixed(2);
@@ -287,6 +342,85 @@ export class PaymentsService {
   }
 
   /**
+   * [CU-18][Sección 11.5.1]: Administrador concilia manualmente un pago DISCREPANTE.
+   */
+  async resolverDiscrepanciaPagoAdmin(
+    admin: Usuario,
+    idPago: string,
+    dto: ConfirmarPagoBilateralDto,
+  ) {
+    const pago = await this.pagoRepo.findOne({
+      where: { idPago },
+      relations: {
+        programacion: { solicitud: { cliente: true }, perfil: { usuario: true } },
+      },
+    });
+
+    if (!pago || !pago.programacion) {
+      throw new NotFoundException('Pago no encontrado');
+    }
+
+    if (pago.estado !== 'DISCREPANTE') {
+      throw new BadRequestException('Solo se pueden conciliar administrativamente pagos en estado DISCREPANTE');
+    }
+
+    const sp = pago.programacion;
+    const montoVerificado = Number(dto.montoReportado).toFixed(2);
+    const ahora = new Date();
+
+    pago.monto = montoVerificado;
+    pago.montoReportadoCliente = montoVerificado;
+    pago.montoReportadoTrabajador = montoVerificado;
+    pago.confirmadoCliente = true;
+    pago.confirmadoTrabajador = true;
+    pago.fechaConfirmacionCliente = pago.fechaConfirmacionCliente ?? ahora;
+    pago.fechaConfirmacionTrabajador = pago.fechaConfirmacionTrabajador ?? ahora;
+    pago.estado = 'CONCILIADO';
+    if (dto.referencia?.trim()) {
+      pago.referencia = dto.referencia.trim();
+    }
+
+    const guardado = await this.pagoRepo.save(pago);
+
+    await this.auditService.registrarEvento(
+      admin.idUsuario,
+      'RESOLVER_DISCREPANCIA_PAGO',
+      'pagos',
+      guardado.idPago,
+      {
+        idProgramacion: sp.idProgramacion,
+        montoConciliado: montoVerificado,
+        referencia: guardado.referencia,
+      },
+    );
+
+    await this.notificationsService.crearNotificacionesMasivas([
+      {
+        idUsuario: sp.solicitud.cliente.idUsuario,
+        tipo: 'PAGO_CONCILIADO_ADMIN',
+        titulo: 'Discrepancia de pago resuelta',
+        mensaje: `Administración concilió el pago (${pago.tipo}) por Bs. ${montoVerificado}.`,
+        entidadRelacionada: 'servicios_programados',
+        idEntidadRelacionada: sp.idProgramacion,
+      },
+      {
+        idUsuario: sp.perfil.usuario.idUsuario,
+        tipo: 'PAGO_CONCILIADO_ADMIN',
+        titulo: 'Discrepancia de pago resuelta',
+        mensaje: `Administración concilió el pago (${pago.tipo}) por Bs. ${montoVerificado}.`,
+        entidadRelacionada: 'servicios_programados',
+        idEntidadRelacionada: sp.idProgramacion,
+      },
+    ]);
+
+    if (guardado.tipo === 'PAGO_FINAL' && sp.estado === 'COMPLETADO') {
+      await this.calcularComisionInterna(sp, admin.idUsuario);
+    }
+
+    return guardado;
+  }
+
+  /**
    * Tarjeta 3 [CU-20][RN-09]: Calcular y registrar comisión del 5% plataforma / 95% trabajador.
    */
   async calcularComision(usuario: Usuario, idProgramacion: string) {
@@ -296,6 +430,7 @@ export class PaymentsService {
         'La comisión del 5% solo se calcula sobre servicios completados',
       );
     }
+    await this.verificarConciliacionEconomicaCompleta(sp);
     return this.calcularComisionInterna(sp, usuario.idUsuario);
   }
 
@@ -396,6 +531,9 @@ export class PaymentsService {
       throw new BadRequestException(`El servicio ya está en estado ${sp.estado}`);
     }
 
+    // Regla CU-06 / RNF-06: No permitir cierre dual sin anticipo y pago final conciliados bilateralmente
+    await this.verificarConciliacionEconomicaCompleta(sp);
+
     sp.confirmadoPorCliente = true;
     sp.fechaConfirmacionCliente = new Date();
     sp.estado = 'COMPLETADO';
@@ -404,7 +542,7 @@ export class PaymentsService {
     sp.solicitud.estado = 'COMPLETADA';
     await this.solicitudRepo.save(sp.solicitud);
 
-    // Calcular comisión del 5% automáticamente si ya existe precio acordado
+    // Calcular comisión del 5% automáticamente tras verificar conciliación bilateral
     if (Number(sp.precioAcordado) > 0) {
       await this.calcularComisionInterna(sp, usuario.idUsuario);
     }
@@ -650,6 +788,48 @@ export class PaymentsService {
   }
 
   /**
+   * Tarjeta 6 [CU-08][HU-F15]: Consultar reputación agregada y reseñas recientes de un trabajador.
+   */
+  async obtenerReputacionTrabajador(idTrabajador: string) {
+    const evaluaciones = await this.evaluacionRepo.find({
+      where: { idTrabajador },
+      relations: { cliente: true, programacion: { solicitud: { categoria: true } } },
+      order: { fechaEvaluacion: 'DESC' },
+    });
+
+    const totalEvaluaciones = evaluaciones.length;
+    const distribucion: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+
+    let suma = 0;
+    for (const ev of evaluaciones) {
+      suma += ev.puntuacion;
+      if (distribucion[ev.puntuacion] !== undefined) {
+        distribucion[ev.puntuacion] += 1;
+      }
+    }
+
+    const promedioCalificacion =
+      totalEvaluaciones > 0 ? Number((suma / totalEvaluaciones).toFixed(2)) : 0;
+
+    return {
+      idTrabajador,
+      promedioCalificacion,
+      totalEvaluaciones,
+      distribucion,
+      resenasRecientes: evaluaciones.slice(0, 10).map((ev) => ({
+        idEvaluacion: ev.idEvaluacion,
+        puntuacion: ev.puntuacion,
+        comentario: ev.comentario,
+        fechaEvaluacion: ev.fechaEvaluacion,
+        clienteNombre: ev.cliente
+          ? `${ev.cliente.nombres} ${ev.cliente.apellidos}`
+          : 'Cliente verificado',
+        categoria: ev.programacion?.solicitud?.categoria?.nombre ?? 'Servicio',
+      })),
+    };
+  }
+
+  /**
    * Tarjeta 7 [CU-07][HU-F16]: Presentar reclamo dentro de los 7 días posteriores a la finalización.
    */
   async crearReclamo(
@@ -778,6 +958,7 @@ export class PaymentsService {
     const sp = await this.servicioRepo.findOne({
       where: { idProgramacion },
       relations: {
+        cotizacion: true,
         solicitud: { cliente: true, categoria: true, zona: true },
         perfil: { usuario: true },
       },
@@ -794,6 +975,46 @@ export class PaymentsService {
     }
   }
 
+  private async verificarConciliacionEconomicaCompleta(sp: ServicioProgramado) {
+    const pagos = await this.pagoRepo.find({
+      where: { idProgramacion: sp.idProgramacion },
+    });
+
+    const anticipo = pagos.find((p) => p.tipo === 'ANTICIPO_25');
+    if (!anticipo || anticipo.estado !== 'CONCILIADO') {
+      throw new BadRequestException(
+        'No se puede cerrar el servicio ni liquidar comisión: el anticipo del 25% debe estar CONCILIADO por ambas partes.',
+      );
+    }
+
+    const pagoFinal = pagos.find((p) => p.tipo === 'PAGO_FINAL');
+    if (!pagoFinal) {
+      throw new BadRequestException(
+        'No se puede cerrar el servicio ni liquidar comisión: falta registrar el pago final.',
+      );
+    }
+    if (pagoFinal.estado !== 'CONCILIADO') {
+      throw new BadRequestException(
+        `No se puede cerrar el servicio ni liquidar comisión: el pago final está en estado ${pagoFinal.estado} y debe estar CONCILIADO.`,
+      );
+    }
+
+    const precioEsperado = sp.cotizacion
+      ? Number(sp.cotizacion.precioTotal)
+      : Number(sp.precioAcordado);
+
+    if (precioEsperado > 0) {
+      const totalConciliado = Number(
+        (Number(anticipo.monto) + Number(pagoFinal.monto)).toFixed(2),
+      );
+      if (Math.abs(totalConciliado - precioEsperado) >= 0.01) {
+        throw new BadRequestException(
+          `Inconsistencia económica: los pagos conciliados (Bs. ${totalConciliado.toFixed(2)}) no cubren el precio acordado (Bs. ${precioEsperado.toFixed(2)}).`,
+        );
+      }
+    }
+  }
+
   private async enriquecerServicio(sp: ServicioProgramado) {
     const [pagos, comision, evaluacion, reclamos, reembolso] = await Promise.all([
       this.pagoRepo.find({ where: { idProgramacion: sp.idProgramacion }, order: { fechaPago: 'ASC' } }),
@@ -803,14 +1024,28 @@ export class PaymentsService {
       this.reembolsoRepo.findOne({ where: { idProgramacion: sp.idProgramacion } }),
     ]);
 
+    const precioEfectivo =
+      Number(sp.precioAcordado) > 0
+        ? Number(sp.precioAcordado)
+        : sp.cotizacion
+          ? Number(sp.cotizacion.precioTotal)
+          : 0;
+
     return {
       idProgramacion: sp.idProgramacion,
+      idCotizacion: sp.cotizacion?.idCotizacion ?? null,
+      precioCotizacion: sp.cotizacion
+        ? Number(sp.cotizacion.precioTotal)
+        : null,
+      precioBloqueadoPorCotizacion: Boolean(
+        sp.cotizacion && Number(sp.cotizacion.precioTotal) > 0,
+      ),
       estado: sp.estado,
       fechaServicio: sp.fechaServicio,
       horaInicio: sp.horaInicio,
       horaFin: sp.horaFin,
-      precioAcordado: Number(sp.precioAcordado),
-      anticipoReferencia25: Number((Number(sp.precioAcordado) * PORCENTAJE_ANTICIPO).toFixed(2)),
+      precioAcordado: precioEfectivo,
+      anticipoReferencia25: Number((precioEfectivo * PORCENTAJE_ANTICIPO).toFixed(2)),
       marcadoTerminadoPorTrabajador: sp.marcadoTerminadoPorTrabajador,
       fechaDeclaracionTrabajador: sp.fechaDeclaracionTrabajador,
       confirmadoPorCliente: sp.confirmadoPorCliente,

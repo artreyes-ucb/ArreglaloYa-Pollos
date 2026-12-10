@@ -56,7 +56,15 @@ export class NotificationsService {
   /**
    * Determina la categoría de preferencia a la que pertenece un tipo de notificación.
    */
-  categoriaParaTipo(tipo: string): 'solicitudes' | 'cotizaciones' | 'servicios' | 'pagos' | 'reclamos' | 'sistema' {
+  categoriaParaTipo(
+    tipo: string,
+  ):
+    | 'solicitudes'
+    | 'cotizaciones'
+    | 'servicios'
+    | 'pagos'
+    | 'reclamos'
+    | 'sistema' {
     switch (tipo) {
       case 'SOLICITUD_PUBLICADA':
       case 'SOLICITUD_MODIFICADA':
@@ -66,8 +74,11 @@ export class NotificationsService {
       case 'NUEVA_SOLICITUD_COMPATIBLE':
         return 'solicitudes';
       case 'COTIZACION':
+      case 'INCREMENTO_COTIZACION':
+      case 'INCREMENTO_PRECIO':
         return 'cotizaciones';
       case 'VISITA_PREVIA':
+      case 'REPROGRAMACION_VISITA':
       case 'PROGRAMACION':
       case 'SERVICIO_TERMINADO_TRABAJADOR':
       case 'SERVICIO_COMPLETADO':
@@ -114,7 +125,9 @@ export class NotificationsService {
   /**
    * Obtiene las preferencias de notificación de un usuario, creándolas con valores por defecto si no existen.
    */
-  async obtenerPreferencias(idUsuario: string): Promise<PreferenciasNotificacionRespuesta> {
+  async obtenerPreferencias(
+    idUsuario: string,
+  ): Promise<PreferenciasNotificacionRespuesta> {
     let pref = await this.preferenciaRepository.findOne({
       where: { usuario: { idUsuario } },
     });
@@ -184,13 +197,11 @@ export class NotificationsService {
   async crearNotificacion(
     params: CrearNotificacionParams,
   ): Promise<NotificacionRespuesta | null> {
-    // Validar si el usuario tiene habilitada esta categoría de notificación
     const pref = await this.preferenciaRepository.findOne({
       where: { usuario: { idUsuario: params.idUsuario } },
     });
 
     if (pref && !this.estaPermitida(params.tipo, pref)) {
-      // Notificación bloqueada por preferencia del usuario
       return null;
     }
 
@@ -229,11 +240,10 @@ export class NotificationsService {
       }
     }
 
-    // Filtrar elementos según preferencias
     const itemsFiltrados = items.filter((item) => {
       const pref = prefMap.get(item.idUsuario);
       if (!pref) {
-        return true; // Por defecto permitido
+        return true;
       }
       return this.estaPermitida(item.tipo, pref);
     });
@@ -260,16 +270,16 @@ export class NotificationsService {
 
   async listarMisNotificaciones(
     idUsuario: string,
-    filtros?: boolean | FiltrosNotificaciones,
+    filtros: boolean | FiltrosNotificaciones = false,
   ): Promise<{
     notificaciones: NotificacionRespuesta[];
     totalNoLeidas: number;
     total: number;
   }> {
     let soloNoLeidas = false;
-    let leida: boolean | undefined = undefined;
-    let tipo: string | undefined = undefined;
-    let q: string | undefined = undefined;
+    let leida: boolean | undefined;
+    let tipo: string | undefined;
+    let q: string | undefined;
 
     if (typeof filtros === 'boolean') {
       soloNoLeidas = filtros;
@@ -291,14 +301,23 @@ export class NotificationsService {
     }
 
     if (tipo && tipo.trim()) {
-      qb.andWhere('n.tipo = :tipo', { tipo: tipo.trim() });
+      const tipos = tipo
+        .split(',')
+        .map((t) => t.trim())
+        .filter((t) => t.length > 0);
+
+      if (tipos.length === 1) {
+        qb.andWhere('n.tipo = :tipo', { tipo: tipos[0] });
+      } else if (tipos.length > 1) {
+        qb.andWhere('n.tipo IN (:...tipos)', { tipos });
+      }
     }
 
     if (q && q.trim()) {
-      const termino = `%${q.trim().toLowerCase()}%`;
-      qb.andWhere('(LOWER(n.titulo) LIKE :termino OR LOWER(n.mensaje) LIKE :termino)', {
-        termino,
-      });
+      qb.andWhere(
+        '(LOWER(n.titulo) LIKE :termino OR LOWER(n.mensaje) LIKE :termino)',
+        { termino: `%${q.trim().toLowerCase()}%` },
+      );
     }
 
     qb.orderBy('n.fecha_envio', 'DESC').take(100);

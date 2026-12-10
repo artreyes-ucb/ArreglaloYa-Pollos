@@ -171,3 +171,42 @@ export interface FiltrosNotificacionesQuery {
   tipo?: string;
   q?: string;
 }
+
+export interface SolicitudProximaVencerItem {
+  idSolicitud: string;
+  referencia: string;
+  categoria: string;
+  zona: string;
+  clienteNombrePublico: string;
+  estado: string;
+  fechaPublicacion: string;
+  fechaVencimiento: string;
+  diasTranscurridos: number;
+  diasRestantes: number;
+  superoLimitePrioridad: boolean;
+  listaParaCaducar: boolean;
+}
+
+export interface ResumenVigenciaResponse {
+  totales: {
+    activas: number;
+    enCotizacion: number;
+    prioridadReducida: number;
+    vencidas: number;
+    pendientesPerdidaPrioridad: number;
+    pendientesCaducidad: number;
+  };
+  reglas: {
+    diasPerdidaPrioridad: number;
+    diasCaducidadMaxima: number;
+  };
+  proximasAVencer: SolicitudProximaVencerItem[];
+  fechaConsulta: string;
+}
+
+export interface EvaluacionVigenciaResponse {
+  evaluadas: number;
+  pasadasAPrioridadReducida: number;
+  pasadasAVencida: number;
+  fechaEvaluacion: string;
+}

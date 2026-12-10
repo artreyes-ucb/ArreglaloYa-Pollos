@@ -4,8 +4,8 @@
       <span class="eyebrow">Centro de avisos · HU-F21 y CU-25</span>
       <h1>Notificaciones internas</h1>
       <p class="page__subtitle">
-        Consulta y gestiona avisos de solicitudes, cotizaciones, visitas, pagos y reclamos
-        configurados según tus preferencias personales.
+        Consulta y gestiona eventos clave sobre tus solicitudes, cotizaciones, visitas
+        previas, agenda, pagos y reclamos configurados según tus preferencias personales.
       </p>
     </div>
 
@@ -15,9 +15,22 @@
         type="button"
         (click)="abrirModalPreferencias()"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
           <circle cx="12" cy="12" r="3"></circle>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
+          ></path>
         </svg>
         Configurar preferencias
       </button>
@@ -47,83 +60,92 @@
     <div class="alert alert--error" role="alert">{{ error() }}</div>
   }
 
-  <!-- Barra de Filtros y Búsqueda -->
-  <div class="notif-toolbar card">
-    <div class="notif-filters-row">
-      <div class="notif-status-pills">
+  <div class="card notif-toolbar">
+    <div class="notif-filters">
+      <button
+        type="button"
+        class="filter-pill"
+        [class.filter-pill--activo]="filtroLectura() === 'todas'"
+        (click)="cambiarFiltroLectura('todas')"
+      >
+        Todas ({{ totalGeneral() }})
+      </button>
+      <button
+        type="button"
+        class="filter-pill"
+        [class.filter-pill--activo]="filtroLectura() === 'no_leidas'"
+        (click)="cambiarFiltroLectura('no_leidas')"
+      >
+        No leídas ({{ notificationsService.totalNoLeidas() }})
+      </button>
+      <button
+        type="button"
+        class="filter-pill"
+        [class.filter-pill--activo]="filtroLectura() === 'leidas'"
+        (click)="cambiarFiltroLectura('leidas')"
+      >
+        Leídas
+      </button>
+    </div>
+
+    <div class="notif-search-controls">
+      <select
+        class="notif-select"
+        [value]="filtroCategoria()"
+        (change)="cambiarCategoria($event)"
+        aria-label="Filtrar notificaciones por categoría"
+      >
+        <option value="">Todas las categorías</option>
+        <option
+          value="SOLICITUD_PUBLICADA,SOLICITUD_MODIFICADA,SOLICITUD_CANCELADA,SOLICITUD_PRIORIDAD_REDUCIDA,SOLICITUD_VENCIDA,NUEVA_SOLICITUD_COMPATIBLE"
+        >
+          Solicitudes y vigencia
+        </option>
+        <option value="COTIZACION,INCREMENTO_COTIZACION,INCREMENTO_PRECIO">
+          Cotizaciones e incrementos
+        </option>
+        <option value="VISITA_PREVIA,REPROGRAMACION_VISITA">
+          Visitas previas y reprogramaciones
+        </option>
+        <option
+          value="PROGRAMACION,SERVICIO_TERMINADO_TRABAJADOR,SERVICIO_COMPLETADO,SERVICIO_CANCELADO"
+        >
+          Agenda y estado del servicio
+        </option>
+        <option value="ANTICIPO_REGISTRADO,PAGO_FINAL_REGISTRADO,REEMBOLSO_RESUELTO">
+          Pagos y reembolsos
+        </option>
+        <option value="NUEVA_EVALUACION,RECLAMO_RECIBIDO,RECLAMO_RESUELTO">
+          Evaluaciones y reclamos
+        </option>
+        <option
+          value="PERFIL_TRABAJADOR_APROBADO,PERFIL_TRABAJADOR_RECHAZADO,VALIDACION_PERFIL,AMONESTACION"
+        >
+          Perfil profesional y sanciones
+        </option>
+      </select>
+
+      <input
+        type="search"
+        class="notif-search-input"
+        placeholder="Buscar por título o mensaje…"
+        [value]="busquedaTexto()"
+        (input)="alBuscarTexto($event)"
+        aria-label="Buscar notificaciones"
+      />
+
+      @if (hayFiltrosActivos()) {
         <button
           type="button"
-          class="filter-pill"
-          [class.filter-pill--activo]="filtroLectura() === 'todas'"
-          (click)="cambiarFiltroLectura('todas')"
+          class="btn btn--ghost btn--sm"
+          (click)="limpiarFiltros()"
         >
-          Todas
+          Limpiar
         </button>
-        <button
-          type="button"
-          class="filter-pill"
-          [class.filter-pill--activo]="filtroLectura() === 'no_leidas'"
-          (click)="cambiarFiltroLectura('no_leidas')"
-        >
-          No leídas ({{ notificationsService.totalNoLeidas() }})
-        </button>
-        <button
-          type="button"
-          class="filter-pill"
-          [class.filter-pill--activo]="filtroLectura() === 'leidas'"
-          (click)="cambiarFiltroLectura('leidas')"
-        >
-          Leídas
-        </button>
-      </div>
-
-      <div class="notif-controls">
-        <div class="notif-select-wrapper">
-          <select
-            class="form-control notif-select"
-            [value]="filtroTipo()"
-            (change)="cambiarFiltroTipo($event)"
-            aria-label="Filtrar por tipo"
-          >
-            <option value="">Todos los tipos</option>
-            <option value="SOLICITUD_PUBLICADA">Publicaciones de solicitud</option>
-            <option value="NUEVA_SOLICITUD_COMPATIBLE">Oportunidades compatibles</option>
-            <option value="COTIZACION">Cotizaciones</option>
-            <option value="PROGRAMACION">Servicios programados</option>
-            <option value="VISITA_PREVIA">Visitas previas</option>
-            <option value="ANTICIPO_REGISTRADO">Anticipos abonados</option>
-            <option value="PAGO_FINAL_REGISTRADO">Pagos finales</option>
-            <option value="RECLAMO_RECIBIDO">Reclamos</option>
-            <option value="SOLICITUD_CANCELADA">Cancelaciones</option>
-            <option value="SOLICITUD_VENCIDA">Vencidas</option>
-          </select>
-        </div>
-
-        <div class="notif-search-wrapper">
-          <input
-            type="search"
-            class="form-control notif-search-input"
-            placeholder="Buscar en título o mensaje…"
-            [value]="busquedaTexto()"
-            (input)="onBuscarTexto($event)"
-            aria-label="Buscar notificaciones"
-          />
-        </div>
-
-        @if (filtroLectura() !== 'todas' || filtroTipo() !== '' || busquedaTexto() !== '') {
-          <button
-            type="button"
-            class="btn btn--ghost btn--sm"
-            (click)="limpiarFiltros()"
-          >
-            Restablecer
-          </button>
-        }
-      </div>
+      }
     </div>
   </div>
 
-  <!-- Contenido de Notificaciones -->
   @if (cargando()) {
     <div class="card">
       <div class="card__body empty-state">
@@ -134,11 +156,15 @@
   } @else if (notificaciones().length === 0) {
     <div class="card">
       <div class="card__body empty-state">
-        <strong>No se encontraron notificaciones</strong>
+        <strong>No hay avisos para mostrar</strong>
         <p>
-          No hay notificaciones que coincidan con los filtros aplicados o no tienes avisos pendientes.
+          {{
+            hayFiltrosActivos()
+              ? 'No se encontraron notificaciones que coincidan con los filtros seleccionados.'
+              : 'Cuando se publiquen solicitudes compatibles o cambie el estado de tus servicios, verás las notificaciones aquí.'
+          }}
         </p>
-        @if (filtroLectura() !== 'todas' || filtroTipo() !== '' || busquedaTexto() !== '') {
+        @if (hayFiltrosActivos()) {
           <button
             type="button"
             class="btn btn--secondary btn--sm"
@@ -162,20 +188,25 @@
                 <span [class]="claseTipo(item.tipo)">{{ etiquetaTipo(item.tipo) }}</span>
                 <strong class="notif-item__title">{{ item.titulo }}</strong>
               </div>
-              <span class="notif-item__date">{{ item.fechaEnvio | date: 'dd/MM/yyyy HH:mm' }}</span>
+              <span class="notif-item__date">{{ formatearFecha(item.fechaEnvio) }}</span>
             </div>
 
             <p class="notif-item__msg">{{ item.mensaje }}</p>
           </div>
 
           <div class="notif-item__actions">
-            @if (item.entidadRelacionada) {
+            @if (puedeNavegar(item)) {
               <button
                 type="button"
                 class="btn btn--secondary btn--sm"
                 (click)="abrirReferencia(item)"
+                [disabled]="navegandoId() === item.idNotificacion"
               >
-                Ver detalle
+                {{
+                  navegandoId() === item.idNotificacion
+                    ? 'Abriendo…'
+                    : etiquetaDestino(item)
+                }}
               </button>
             }
 
@@ -186,7 +217,7 @@
                 (click)="marcarLeida(item)"
                 title="Marcar como leída"
               >
-                Marcar leída
+                Marcar como leída
               </button>
             } @else {
               <button
@@ -207,7 +238,12 @@
   <!-- Modal de Configuración de Preferencias -->
   @if (modalPreferenciasAbierto()) {
     <div class="modal-backdrop" (click)="cerrarModalPreferencias()">
-      <div class="modal-content" (click)="$event.stopPropagation()" role="dialog" aria-labelledby="modal-title">
+      <div
+        class="modal-content"
+        (click)="$event.stopPropagation()"
+        role="dialog"
+        aria-labelledby="modal-title"
+      >
         <div class="modal-header">
           <div>
             <h2 id="modal-title" class="modal-title">Preferencias de notificaciones</h2>
@@ -233,13 +269,12 @@
         }
 
         @if (cargandoPreferencias()) {
-          <div class="empty-state" style="padding: 2rem;">
+          <div class="empty-state" style="padding: 2rem">
             <span class="spinner spinner--dark" aria-hidden="true"></span>
             <p>Cargando preferencias…</p>
           </div>
         } @else {
           <div class="pref-list">
-            <!-- Solicitudes -->
             <label class="pref-item">
               <input
                 type="checkbox"
@@ -249,11 +284,13 @@
               />
               <div class="pref-info">
                 <strong>Solicitudes y oportunidades</strong>
-                <p>Publicación, modificación, cancelación y compatibilidad de solicitudes de servicio.</p>
+                <p>
+                  Publicación, modificación, cancelación y compatibilidad de solicitudes
+                  de servicio.
+                </p>
               </div>
             </label>
 
-            <!-- Cotizaciones -->
             <label class="pref-item">
               <input
                 type="checkbox"
@@ -263,11 +300,13 @@
               />
               <div class="pref-info">
                 <strong>Cotizaciones y presupuestos</strong>
-                <p>Nuevas cotizaciones enviadas por trabajadores o recibidas por clientes.</p>
+                <p>
+                  Nuevas cotizaciones enviadas por trabajadores, respuestas e incrementos
+                  de precio.
+                </p>
               </div>
             </label>
 
-            <!-- Servicios -->
             <label class="pref-item">
               <input
                 type="checkbox"
@@ -277,11 +316,13 @@
               />
               <div class="pref-info">
                 <strong>Servicios programados y visitas</strong>
-                <p>Confirmaciones de fecha y hora, recordatorios de visitas previas y culminación de trabajos.</p>
+                <p>
+                  Confirmaciones de fecha y hora, recordatorios o reprogramaciones de
+                  visitas previas y culminación de trabajos.
+                </p>
               </div>
             </label>
 
-            <!-- Pagos -->
             <label class="pref-item">
               <input
                 type="checkbox"
@@ -291,11 +332,13 @@
               />
               <div class="pref-info">
                 <strong>Pagos y reembolsos</strong>
-                <p>Registro de anticipo del 25%, pagos finales aprobados y resoluciones de reembolso.</p>
+                <p>
+                  Registro de anticipo del 25%, pagos finales aprobados y resoluciones de
+                  reembolso.
+                </p>
               </div>
             </label>
 
-            <!-- Reclamos -->
             <label class="pref-item">
               <input
                 type="checkbox"
@@ -305,11 +348,13 @@
               />
               <div class="pref-info">
                 <strong>Reclamos y evaluaciones</strong>
-                <p>Notificaciones de apertura o resolución de reclamos y calificaciones recibidas.</p>
+                <p>
+                  Notificaciones de apertura o resolución de reclamos y calificaciones
+                  recibidas.
+                </p>
               </div>
             </label>
 
-            <!-- Sistema -->
             <label class="pref-item">
               <input
                 type="checkbox"
@@ -319,7 +364,10 @@
               />
               <div class="pref-info">
                 <strong>Avisos del sistema</strong>
-                <p>Comunicaciones generales, términos de servicio y novedades de la plataforma.</p>
+                <p>
+                  Comunicaciones generales, validación de perfil y novedades de la
+                  plataforma.
+                </p>
               </div>
             </label>
           </div>

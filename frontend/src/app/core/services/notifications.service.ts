@@ -18,7 +18,7 @@ export class NotificationsService {
   readonly totalNoLeidas = signal<number>(0);
 
   listar(
-    filtros?: boolean | FiltrosNotificacionesQuery,
+    filtros: boolean | FiltrosNotificacionesQuery = false,
   ): Observable<NotificacionesResponse> {
     let params = new HttpParams();
 
@@ -49,12 +49,14 @@ export class NotificationsService {
   }
 
   refrescarContador(): void {
-    this.http.get<{ totalNoLeidas: number }>(`${this.baseUrl}/unread-count`).subscribe({
-      next: (res) => this.totalNoLeidas.set(res.totalNoLeidas),
-      error: () => {
-        // Silencioso si no hay sesión activa o expiró el token
-      },
-    });
+    this.http
+      .get<{ totalNoLeidas: number }>(`${this.baseUrl}/unread-count`)
+      .subscribe({
+        next: (res) => this.totalNoLeidas.set(res.totalNoLeidas),
+        error: () => {
+          // Silencioso si no hay sesión activa o expiró el token
+        },
+      });
   }
 
   marcarComoLeida(idNotificacion: string): Observable<NotificacionItem> {
@@ -77,9 +79,15 @@ export class NotificationsService {
       );
   }
 
-  marcarTodasComoLeidas(): Observable<{ actualizadas: number; mensaje: string }> {
+  marcarTodasComoLeidas(): Observable<{
+    actualizadas: number;
+    mensaje: string;
+  }> {
     return this.http
-      .patch<{ actualizadas: number; mensaje: string }>(`${this.baseUrl}/read-all`, {})
+      .patch<{ actualizadas: number; mensaje: string }>(
+        `${this.baseUrl}/read-all`,
+        {},
+      )
       .pipe(
         tap(() => {
           this.totalNoLeidas.set(0);
@@ -88,7 +96,9 @@ export class NotificationsService {
   }
 
   obtenerPreferencias(): Observable<PreferenciasNotificacion> {
-    return this.http.get<PreferenciasNotificacion>(`${this.baseUrl}/preferences`);
+    return this.http.get<PreferenciasNotificacion>(
+      `${this.baseUrl}/preferences`,
+    );
   }
 
   actualizarPreferencias(
