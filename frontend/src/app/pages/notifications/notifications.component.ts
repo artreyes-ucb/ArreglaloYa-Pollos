@@ -100,13 +100,44 @@ export class NotificationsComponent implements OnInit {
       this.marcarLeida(item);
     }
 
-    if (item.entidadRelacionada === 'solicitudes_servicio') {
-      const rolActivo = this.auth.usuario()?.rolActivo;
-      if (rolActivo === 'TRABAJADOR') {
-        void this.router.navigate(['/worker-requests']);
-      } else if (rolActivo === 'CLIENTE') {
-        void this.router.navigate(['/requests']);
-      }
+    const rolActivo = this.auth.usuario()?.rolActivo;
+    switch (item.entidadRelacionada) {
+      case 'solicitudes_servicio':
+      case 'COTIZACION':
+      case 'VISITA_PREVIA':
+      case 'REPROGRAMACION_VISITA':
+        if (rolActivo === 'TRABAJADOR') {
+          void this.router.navigate(['/worker-requests']);
+        } else if (rolActivo === 'CLIENTE') {
+          void this.router.navigate(['/requests']);
+        } else if (rolActivo === 'ADMIN' || rolActivo === 'SUPERADMIN') {
+          void this.router.navigate(['/requests']);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  protected puedeAbrirReferencia(item: NotificacionItem): boolean {
+    return [
+      'solicitudes_servicio',
+      'COTIZACION',
+      'VISITA_PREVIA',
+      'REPROGRAMACION_VISITA',
+    ].includes(item.entidadRelacionada ?? '');
+  }
+
+  protected etiquetaReferencia(item: NotificacionItem): string {
+    switch (item.entidadRelacionada) {
+      case 'COTIZACION':
+        return 'Ir a cotizaciones';
+      case 'VISITA_PREVIA':
+        return 'Ir a visitas';
+      case 'REPROGRAMACION_VISITA':
+        return 'Ir a reprogramaciones';
+      default:
+        return 'Ir a solicitudes';
     }
   }
 

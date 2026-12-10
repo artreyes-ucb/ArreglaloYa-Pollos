@@ -1,0 +1,378 @@
+<main class="worker-profile">
+
+  <header class="profile-header">
+    <div>
+      <h1>Mi perfil profesional</h1>
+      <p>
+        Administra tu información profesional,
+        servicios y zonas de cobertura.
+      </p>
+    </div>
+
+    @if (estadoValidacion()) {
+      <span
+        class="status-badge"
+        [class.status-pending]="estadoValidacion() === 'PENDIENTE'"
+        [class.status-approved]="estadoValidacion() === 'APROBADO'"
+        [class.status-rejected]="estadoValidacion() === 'RECHAZADO'"
+      >
+        {{ estadoValidacion() }}
+      </span>
+    }
+  </header>
+
+  @if (error()) {
+    <div class="message message-error" role="alert">
+      {{ error() }}
+    </div>
+  }
+
+  @if (exito()) {
+    <div class="message message-success" role="status">
+      {{ exito() }}
+    </div>
+  }
+
+  @if (cargando()) {
+    <div class="profile-card">
+      Cargando perfil profesional...
+    </div>
+  } @else if (!datosCargados()) {
+    <div class="profile-card">
+      <button
+        type="button"
+        class="btn-secondary"
+        (click)="cargarDatos()"
+      >
+        Volver a intentar
+      </button>
+    </div>
+  } @else {
+
+    <form
+      [formGroup]="formulario"
+      (ngSubmit)="guardarPerfil()"
+    >
+
+      <fieldset [disabled]="guardando()">
+
+        <!-- INFORMACIÓN PROFESIONAL -->
+
+        <section class="profile-card">
+
+          <h2>Información profesional</h2>
+
+          <div class="form-field">
+            <label for="descripcion">
+              Descripción profesional
+            </label>
+
+            <textarea
+              id="descripcion"
+              formControlName="descripcion"
+              rows="5"
+              maxlength="5000"
+              placeholder="Describe tu experiencia y especialidades..."
+            ></textarea>
+          </div>
+
+          <div class="form-grid">
+
+            <div class="form-field">
+              <label for="experiencia">
+                Años de experiencia
+              </label>
+
+              <input
+                id="experiencia"
+                type="number"
+                formControlName="anosExperiencia"
+                min="0"
+                max="80"
+                step="1"
+              />
+
+              @if (
+                formulario.controls.anosExperiencia.touched &&
+                formulario.controls.anosExperiencia.invalid
+              ) {
+                <small class="field-error">
+                  Introduce un número entero entre 0 y 80.
+                </small>
+              }
+            </div>
+
+            <div class="form-field">
+              <label for="documento">
+                Documento de identidad
+              </label>
+
+              <input
+                id="documento"
+                type="text"
+                formControlName="documentoIdentidad"
+                maxlength="100"
+                placeholder="Número de documento"
+              />
+            </div>
+
+          </div>
+
+        </section>
+
+        <!-- DATOS BANCARIOS -->
+
+        <section class="profile-card">
+
+          <h2>Datos bancarios</h2>
+
+          <p class="section-description">
+            Esta información es privada y no se muestra
+            en tu perfil público.
+          </p>
+
+          <div class="form-field">
+            <label for="datosBancarios">
+              Información bancaria
+            </label>
+
+            <textarea
+              id="datosBancarios"
+              formControlName="datosBancarios"
+              rows="3"
+              maxlength="200"
+              placeholder="Banco, titular y número de cuenta..."
+            ></textarea>
+          </div>
+
+        </section>
+
+        <!-- ZONAS DE COBERTURA -->
+
+        <section class="profile-card">
+
+          <h2>Zonas de cobertura</h2>
+
+          <p class="section-description">
+            Selecciona las zonas donde puedes ofrecer
+            tus servicios.
+          </p>
+
+          <div class="zones-grid">
+
+            @for (zona of zonas(); track zona.idZona) {
+
+              <label class="zone-option">
+
+                <input
+                  type="checkbox"
+                  [checked]="zonasSeleccionadas().includes(zona.idZona)"
+                  (change)="alternarZona(zona.idZona)"
+                />
+
+                <span>{{ zona.nombre }}</span>
+
+              </label>
+
+            } @empty {
+              <p>No hay zonas disponibles.</p>
+            }
+
+          </div>
+
+          <small class="section-description">
+            Zonas seleccionadas: {{ zonasSeleccionadas().length }}
+          </small>
+
+        </section>
+
+        <!-- SERVICIOS OFRECIDOS -->
+
+        <section class="profile-card">
+
+          <div class="section-header">
+
+            <h2>Servicios ofrecidos</h2>
+
+            <button
+              type="button"
+              class="btn-secondary"
+              (click)="agregarServicio()"
+            >
+              + Agregar servicio
+            </button>
+
+          </div>
+
+          <div formArrayName="servicios">
+
+            @for (
+              servicio of servicios.controls;
+              track servicio;
+              let i = $index
+            ) {
+
+              <article
+                class="service-card"
+                [formGroupName]="i"
+              >
+
+                <div class="section-header">
+
+                  <h3>Servicio {{ i + 1 }}</h3>
+
+                  <button
+                    type="button"
+                    class="btn-remove"
+                    (click)="eliminarServicio(i)"
+                  >
+                    Eliminar
+                  </button>
+
+                </div>
+
+                <div class="form-field">
+
+                  <label [attr.for]="'categoria-' + i">
+                    Categoría
+                  </label>
+
+                  <select
+                    [id]="'categoria-' + i"
+                    formControlName="idCategoria"
+                  >
+
+                    <option [ngValue]="0">
+                      Selecciona una categoría
+                    </option>
+
+                    @for (
+                      categoria of categorias();
+                      track categoria.idCategoria
+                    ) {
+                      <option [ngValue]="categoria.idCategoria">
+                        {{ categoria.nombre }}
+                      </option>
+                    }
+
+                  </select>
+
+                  @if (
+                    servicio.controls.idCategoria.touched &&
+                    servicio.controls.idCategoria.invalid
+                  ) {
+                    <small class="field-error">
+                      Selecciona una categoría válida.
+                    </small>
+                  }
+
+                </div>
+
+                <div class="form-field">
+
+                  <label [attr.for]="'nombre-' + i">
+                    Nombre del servicio
+                  </label>
+
+                  <input
+                    [id]="'nombre-' + i"
+                    type="text"
+                    formControlName="nombreServicio"
+                    maxlength="100"
+                    placeholder="Ej. Reparación de tuberías"
+                  />
+
+                  @if (
+                    servicio.controls.nombreServicio.touched &&
+                    servicio.controls.nombreServicio.invalid
+                  ) {
+                    <small class="field-error">
+                      Introduce un nombre válido de 2 a 100 caracteres.
+                    </small>
+                  }
+
+                </div>
+
+                <div class="form-field">
+
+                  <label [attr.for]="'descripcion-' + i">
+                    Descripción del servicio
+                  </label>
+
+                  <textarea
+                    [id]="'descripcion-' + i"
+                    formControlName="descripcion"
+                    rows="3"
+                    maxlength="2000"
+                    placeholder="Describe el servicio ofrecido..."
+                  ></textarea>
+
+                </div>
+
+                <div class="form-field">
+
+                  <label [attr.for]="'precio-' + i">
+                    Precio estimado (Bs.)
+                  </label>
+
+                  <input
+                    [id]="'precio-' + i"
+                    type="number"
+                    formControlName="precioEstimado"
+                    min="0"
+                    max="99999999.99"
+                    step="0.01"
+                  />
+
+                  @if (
+                    servicio.controls.precioEstimado.touched &&
+                    servicio.controls.precioEstimado.invalid
+                  ) {
+                    <small class="field-error">
+                      Introduce un precio válido, no negativo
+                      y con máximo dos decimales.
+                    </small>
+                  }
+
+                </div>
+
+              </article>
+
+            } @empty {
+
+              <p class="empty-state">
+                Todavía no tienes servicios registrados.
+                Agrega uno para comenzar.
+              </p>
+
+            }
+
+          </div>
+
+        </section>
+
+        <!-- GUARDAR -->
+
+        <div class="form-actions">
+
+          <button
+            type="submit"
+            class="btn-save"
+            [disabled]="guardando()"
+          >
+            {{
+              guardando()
+                ? 'Guardando...'
+                : 'Guardar perfil profesional'
+            }}
+          </button>
+
+        </div>
+
+      </fieldset>
+
+    </form>
+
+  }
+
+</main>
