@@ -1,3 +1,4 @@
+/// <reference types="jest" />
 jest.mock('@nestjs/typeorm', () => ({
   InjectRepository: () => () => undefined,
 }));
@@ -5,6 +6,7 @@ jest.mock('@nestjs/typeorm', () => ({
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
+import { EstadoUsuario } from '../common/enums/estado-usuario.enum';
 import { Rol } from '../common/enums/rol.enum';
 import { HistorialSolicitud } from '../entities/historial-solicitud.entity';
 import { ServicioProgramado } from '../entities/servicio-programado.entity';
@@ -23,7 +25,7 @@ function crearUsuario(parcial: Partial<Usuario>): Usuario {
     contrasenaHash: 'hash',
     roles: [Rol.CLIENTE],
     rolActivo: Rol.CLIENTE,
-    estado: 'ACTIVO',
+    estado: EstadoUsuario.ACTIVO,
     resetToken: null,
     resetTokenExpira: null,
     fechaRegistro: new Date(),
@@ -44,10 +46,11 @@ function formatearFechaLocalOffset(horasOffset: number): {
   return { fecha: `${yyyy}-${mm}-${dd}`, hora: `${hh}:${mi}:00` };
 }
 
-describe('PaymentsService (Bloque 3 - Pruebas Unitarias)', () => {
+describe('PaymentsService (Bloque 5 - Pruebas Unitarias)', () => {
   let service: PaymentsService;
   let servicioRepo: Record<string, jest.Mock>;
   let solicitudRepo: Record<string, jest.Mock>;
+  let categoriaRepo: Record<string, jest.Mock>;
   let pagoRepo: Record<string, jest.Mock>;
   let comisionRepo: Record<string, jest.Mock>;
   let reembolsoRepo: Record<string, jest.Mock>;
@@ -68,6 +71,15 @@ describe('PaymentsService (Bloque 3 - Pruebas Unitarias)', () => {
     };
     solicitudRepo = {
       save: jest.fn((s: unknown) => Promise.resolve(s)),
+    };
+    categoriaRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn().mockResolvedValue({
+        idCategoria: 1,
+        nombre: 'Electricidad',
+        porcentajeComision: '5.00',
+      }),
+      save: jest.fn((c: unknown) => Promise.resolve(c)),
     };
     pagoRepo = {
       find: jest.fn().mockResolvedValue([]),
@@ -93,6 +105,7 @@ describe('PaymentsService (Bloque 3 - Pruebas Unitarias)', () => {
       save: jest.fn((r: unknown) => Promise.resolve(r)),
     };
     evaluacionRepo = {
+      find: jest.fn().mockResolvedValue([]),
       findOne: jest.fn().mockResolvedValue(null),
       create: jest.fn((e: Record<string, unknown>) => ({
         idEvaluacion: 'eval-1',
@@ -139,6 +152,7 @@ describe('PaymentsService (Bloque 3 - Pruebas Unitarias)', () => {
     service = new PaymentsService(
       servicioRepo as never,
       solicitudRepo as never,
+      categoriaRepo as never,
       pagoRepo as never,
       comisionRepo as never,
       reembolsoRepo as never,
@@ -166,7 +180,7 @@ describe('PaymentsService (Bloque 3 - Pruebas Unitarias)', () => {
         descripcion: 'Arreglo eléctrico',
         ubicacionGeneral: 'Centro',
         cliente: crearUsuario({ idUsuario: 'cli-1' }),
-        categoria: { nombre: 'Electricidad' },
+        categoria: { idCategoria: 1, nombre: 'Electricidad', porcentajeComision: '5.00' },
         zona: { nombre: 'Cercado - Centro' },
       },
       perfil: {
@@ -279,7 +293,7 @@ describe('PaymentsService (Bloque 3 - Pruebas Unitarias)', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('cierra el servicio y calcula comisión del 5% / 95% neto al confirmar conclusión', async () => {
+    it('cierra el servicio y calcula comisión del 5% / 95% neto al confirmar conclusión con pagos conciliados', async () => {
       const cliente = crearUsuario({ idUsuario: 'cli-1' });
       const sp = mockServicioProgramado({
         estado: 'EN_PROCESO',
@@ -287,6 +301,10 @@ describe('PaymentsService (Bloque 3 - Pruebas Unitarias)', () => {
         marcadoTerminadoPorTrabajador: true,
       });
       servicioRepo.findOne.mockResolvedValue(sp);
+      pagoRepo.find.mockResolvedValue([
+        { tipo: 'ANTICIPO_25', monto: '125.00', estado: 'CONCILIADO' },
+        { tipo: 'PAGO_FINAL', monto: '375.00', estado: 'CONCILIADO' },
+      ]);
 
       const res = await service.confirmarConclusionPorCliente(cliente, 'sp-1');
 

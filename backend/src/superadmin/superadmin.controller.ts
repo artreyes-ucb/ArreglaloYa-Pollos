@@ -75,6 +75,7 @@ export class SuperadminController {
   }
 
   @Patch('admins/:id')
+  @Roles(Rol.SUPERADMIN)
   @ApiOperation({ summary: 'Actualizar datos, roles o estado de administrador (CU-24)' })
   actualizarAdmin(
     @CurrentUser() actor: Usuario,

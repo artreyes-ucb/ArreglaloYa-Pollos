@@ -402,7 +402,7 @@ export class NotificationsService {
       .createQueryBuilder()
       .update(Notificacion)
       .set({ leida: true, fechaLectura: () => 'CURRENT_TIMESTAMP' })
-      .where('idNotificacion = :idNotificacion', { idNotificacion: idUsuario })
+      .where('id_usuario = :idUsuario', { idUsuario })
       .andWhere('leida = false')
       .execute();
 

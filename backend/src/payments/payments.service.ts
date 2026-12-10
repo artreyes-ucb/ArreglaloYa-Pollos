@@ -150,9 +150,9 @@ export class PaymentsService {
       .orderBy('sp.fechaCreacion', 'DESC');
 
     if (usuario.rolActivo === Rol.CLIENTE) {
-      qb.where('cliente.idUsuario = :idUsuario', { idUsuario: usuario.idUsuario });
+      qb.where('cliente.id_usuario = :idUsuario', { idUsuario: usuario.idUsuario });
     } else if (usuario.rolActivo === Rol.TRABAJADOR) {
-      qb.where('trabajador.idUsuario = :idUsuario', { idUsuario: usuario.idUsuario });
+      qb.where('trabajador.id_usuario = :idUsuario', { idUsuario: usuario.idUsuario });
     }
 
     const servicios = await qb.getMany();
@@ -845,3 +845,395 @@ export class PaymentsService {
     admin: Usuario,
     idReembolso: string,
     dto: ResolverReembolsoDto,
+  ) {
+    const reembolso = await this.reembolsoRepo.findOne({
+      where: { idReembolso },
+    });
+    if (!reembolso) {
+      throw new NotFoundException('Solicitud de reembolso no encontrada');
+    }
+
+    reembolso.estado = dto.estado;
+    reembolso.resueltoPorAdminId = admin.idUsuario;
+    reembolso.observacionAdmin = dto.observacionAdmin?.trim() || null;
+    reembolso.fechaResolucion = new Date();
+
+    const guardado = await this.reembolsoRepo.save(reembolso);
+
+    await this.auditService.registrarEvento(
+      admin.idUsuario,
+      `REEMBOLSO_${dto.estado}`,
+      'reembolsos',
+      guardado.idReembolso,
+      { estado: dto.estado, observacionAdmin: guardado.observacionAdmin },
+    );
+
+    await this.notificationsService.crearNotificacion({
+      idUsuario: reembolso.idCliente,
+      tipo: 'REEMBOLSO_RESUELTO',
+      titulo: `Reembolso ${dto.estado.toLowerCase()}`,
+      mensaje: `Tu solicitud de reembolso de Bs. ${reembolso.montoSolicitado} fue marcada como ${dto.estado}.`,
+      entidadRelacionada: 'reembolsos',
+      idEntidadRelacionada: guardado.idReembolso,
+    });
+
+    return guardado;
+  }
+
+  async listarReembolsosAdmin() {
+    return this.reembolsoRepo.find({
+      relations: { cliente: true, programacion: true },
+      order: { fechaSolicitud: 'DESC' },
+    });
+  }
+
+  /**
+   * Tarjeta 6 [CU-08][HU-F15]: Registrar calificación del cliente hacia el trabajador (1-5).
+   */
+  async crearEvaluacion(
+    usuario: Usuario,
+    idProgramacion: string,
+    dto: CrearEvaluacionDto,
+  ) {
+    const sp = await this.obtenerServicioConRelaciones(idProgramacion);
+    this.verificarClienteDelServicio(sp, usuario);
+
+    if (sp.estado !== 'COMPLETADO') {
+      throw new BadRequestException('Solo puedes calificar un servicio completado');
+    }
+
+    const existente = await this.evaluacionRepo.findOne({ where: { idProgramacion } });
+    if (existente) {
+      throw new BadRequestException('Este servicio ya fue calificado');
+    }
+
+    const evaluacion = this.evaluacionRepo.create({
+      idProgramacion: sp.idProgramacion,
+      programacion: sp,
+      idCliente: usuario.idUsuario,
+      cliente: usuario,
+      idTrabajador: sp.perfil.usuario.idUsuario,
+      trabajador: sp.perfil.usuario,
+      puntuacion: dto.puntuacion,
+      comentario: dto.comentario?.trim() || null,
+    });
+
+    const guardada = await this.evaluacionRepo.save(evaluacion);
+
+    await this.auditService.registrarEvento(
+      usuario.idUsuario,
+      'EVALUAR_TRABAJADOR',
+      'evaluaciones',
+      guardada.idEvaluacion,
+      { idProgramacion, puntuacion: dto.puntuacion },
+    );
+
+    await this.notificationsService.crearNotificacion({
+      idUsuario: sp.perfil.usuario.idUsuario,
+      tipo: 'NUEVA_EVALUACION',
+      titulo: `Recibiste una calificación de ${dto.puntuacion}/5`,
+      mensaje: dto.comentario?.trim()
+        ? `Comentario del cliente: "${dto.comentario.trim()}"`
+        : 'Un cliente calificó tu servicio completado.',
+      entidadRelacionada: 'evaluaciones',
+      idEntidadRelacionada: guardada.idEvaluacion,
+    });
+
+    return guardada;
+  }
+
+  /**
+   * Tarjeta 6 [CU-08][HU-F15]: Consultar reputación agregada y reseñas recientes de un trabajador.
+   */
+  async obtenerReputacionTrabajador(idTrabajador: string) {
+    const evaluaciones = await this.evaluacionRepo.find({
+      where: { idTrabajador },
+      relations: { cliente: true, programacion: { solicitud: { categoria: true } } },
+      order: { fechaEvaluacion: 'DESC' },
+    });
+
+    const totalEvaluaciones = evaluaciones.length;
+    const distribucion: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+
+    let suma = 0;
+    for (const ev of evaluaciones) {
+      suma += ev.puntuacion;
+      if (distribucion[ev.puntuacion] !== undefined) {
+        distribucion[ev.puntuacion] += 1;
+      }
+    }
+
+    const promedioCalificacion =
+      totalEvaluaciones > 0 ? Number((suma / totalEvaluaciones).toFixed(2)) : 0;
+
+    return {
+      idTrabajador,
+      promedioCalificacion,
+      totalEvaluaciones,
+      distribucion,
+      resenasRecientes: evaluaciones.slice(0, 10).map((ev) => ({
+        idEvaluacion: ev.idEvaluacion,
+        puntuacion: ev.puntuacion,
+        comentario: ev.comentario,
+        fechaEvaluacion: ev.fechaEvaluacion,
+        clienteNombre: ev.cliente
+          ? `${ev.cliente.nombres} ${ev.cliente.apellidos}`
+          : 'Cliente verificado',
+        categoria: ev.programacion?.solicitud?.categoria?.nombre ?? 'Servicio',
+      })),
+    };
+  }
+
+  /**
+   * Tarjeta 7 [CU-07][HU-F16]: Presentar reclamo dentro de los 7 días posteriores a la finalización.
+   */
+  async crearReclamo(
+    usuario: Usuario,
+    idProgramacion: string,
+    dto: CrearReclamoDto,
+  ) {
+    const sp = await this.obtenerServicioConRelaciones(idProgramacion);
+    this.verificarClienteDelServicio(sp, usuario);
+
+    if (sp.estado !== 'COMPLETADO' || !sp.fechaConfirmacionCliente) {
+      throw new BadRequestException(
+        'Solo se pueden presentar reclamos formales sobre servicios finalizados',
+      );
+    }
+
+    const diasTranscurridos =
+      (Date.now() - new Date(sp.fechaConfirmacionCliente).getTime()) / (1000 * 60 * 60 * 24);
+
+    if (diasTranscurridos > DIAS_LIMITE_RECLAMO) {
+      throw new BadRequestException(
+        `El plazo máximo de ${DIAS_LIMITE_RECLAMO} días para presentar un reclamo ha vencido.`,
+      );
+    }
+
+    const reclamo = this.reclamoRepo.create({
+      idProgramacion: sp.idProgramacion,
+      programacion: sp,
+      idCliente: usuario.idUsuario,
+      cliente: usuario,
+      idTrabajador: sp.perfil.usuario.idUsuario,
+      trabajador: sp.perfil.usuario,
+      descripcion: dto.descripcion.trim(),
+      evidenciaUrl: dto.evidenciaUrl?.trim() || null,
+      estado: 'ABIERTO',
+    });
+
+    const guardado = await this.reclamoRepo.save(reclamo);
+
+    await this.auditService.registrarEvento(
+      usuario.idUsuario,
+      'CREAR_RECLAMO',
+      'reclamos',
+      guardado.idReclamo,
+      { idProgramacion, diasTranscurridos: Number(diasTranscurridos.toFixed(2)) },
+    );
+
+    await this.notificationsService.crearNotificacion({
+      idUsuario: sp.perfil.usuario.idUsuario,
+      tipo: 'RECLAMO_RECIBIDO',
+      titulo: 'Se registró un reclamo en tu servicio',
+      mensaje: 'Un cliente presentó un reclamo formal que será revisado por administración.',
+      entidadRelacionada: 'reclamos',
+      idEntidadRelacionada: guardado.idReclamo,
+    });
+
+    return guardado;
+  }
+
+  /**
+   * Tarjeta 7 [CU-07][HU-F17][HU-F22]: Listar y resolver reclamos (Admin / Superadmin) con auditoría inmutable.
+   */
+  async listarReclamos(usuario: Usuario) {
+    if (usuario.rolActivo === Rol.ADMIN || usuario.rolActivo === Rol.SUPERADMIN) {
+      return this.reclamoRepo.find({
+        relations: { cliente: true, trabajador: true, programacion: true },
+        order: { fechaReclamo: 'DESC' },
+      });
+    }
+    return this.reclamoRepo.find({
+      where: [{ idCliente: usuario.idUsuario }, { idTrabajador: usuario.idUsuario }],
+      relations: { cliente: true, trabajador: true, programacion: true },
+      order: { fechaReclamo: 'DESC' },
+    });
+  }
+
+  async resolverReclamo(
+    admin: Usuario,
+    idReclamo: string,
+    dto: ResolverReclamoDto,
+  ) {
+    const reclamo = await this.reclamoRepo.findOne({ where: { idReclamo } });
+    if (!reclamo) {
+      throw new NotFoundException('Reclamo no encontrado');
+    }
+
+    const estadoAnterior = reclamo.estado;
+    reclamo.estado = dto.estado;
+    reclamo.resolucion = dto.resolucion.trim();
+    reclamo.resueltoPorAdminId = admin.idUsuario;
+    reclamo.fechaResolucion = new Date();
+
+    const guardado = await this.reclamoRepo.save(reclamo);
+
+    await this.auditService.registrarEvento(
+      admin.idUsuario,
+      'RESOLVER_RECLAMO',
+      'reclamos',
+      guardado.idReclamo,
+      { estadoAnterior, estadoNuevo: dto.estado, resolucion: guardado.resolucion },
+    );
+
+    await this.notificationsService.crearNotificacionesMasivas([
+      {
+        idUsuario: reclamo.idCliente,
+        tipo: 'RECLAMO_RESUELTO',
+        titulo: `Actualización de tu reclamo (${dto.estado})`,
+        mensaje: `Resolución administrativa: ${guardado.resolucion}`,
+        entidadRelacionada: 'reclamos',
+        idEntidadRelacionada: guardado.idReclamo,
+      },
+      {
+        idUsuario: reclamo.idTrabajador,
+        tipo: 'RECLAMO_RESUELTO',
+        titulo: `Resolución de reclamo (${dto.estado})`,
+        mensaje: `Resolución administrativa: ${guardado.resolucion}`,
+        entidadRelacionada: 'reclamos',
+        idEntidadRelacionada: guardado.idReclamo,
+      },
+    ]);
+
+    return guardado;
+  }
+
+  private async obtenerServicioConRelaciones(idProgramacion: string) {
+    const sp = await this.servicioRepo.findOne({
+      where: { idProgramacion },
+      relations: {
+        cotizacion: true,
+        solicitud: { cliente: true, categoria: true, zona: true },
+        perfil: { usuario: true },
+      },
+    });
+    if (!sp) {
+      throw new NotFoundException('Servicio programado no encontrado');
+    }
+    return sp;
+  }
+
+  private verificarClienteDelServicio(sp: ServicioProgramado, usuario: Usuario) {
+    if (sp.solicitud.cliente.idUsuario !== usuario.idUsuario) {
+      throw new ForbiddenException('Solo el cliente titular del servicio puede realizar esta acción');
+    }
+  }
+
+  private async verificarConciliacionEconomicaCompleta(sp: ServicioProgramado) {
+    const pagos = await this.pagoRepo.find({
+      where: { idProgramacion: sp.idProgramacion },
+    });
+
+    const anticipo = pagos.find((p) => p.tipo === 'ANTICIPO_25');
+    if (!anticipo || anticipo.estado !== 'CONCILIADO') {
+      throw new BadRequestException(
+        'No se puede cerrar el servicio ni liquidar comisión: el anticipo del 25% debe estar CONCILIADO por ambas partes.',
+      );
+    }
+
+    const pagoFinal = pagos.find((p) => p.tipo === 'PAGO_FINAL');
+    if (!pagoFinal) {
+      throw new BadRequestException(
+        'No se puede cerrar el servicio ni liquidar comisión: falta registrar el pago final.',
+      );
+    }
+    if (pagoFinal.estado !== 'CONCILIADO') {
+      throw new BadRequestException(
+        `No se puede cerrar el servicio ni liquidar comisión: el pago final está en estado ${pagoFinal.estado} y debe estar CONCILIADO.`,
+      );
+    }
+
+    const precioEsperado = sp.cotizacion
+      ? Number(sp.cotizacion.precioTotal)
+      : Number(sp.precioAcordado);
+
+    if (precioEsperado > 0) {
+      const totalConciliado = Number(
+        (Number(anticipo.monto) + Number(pagoFinal.monto)).toFixed(2),
+      );
+      if (Math.abs(totalConciliado - precioEsperado) >= 0.01) {
+        throw new BadRequestException(
+          `Inconsistencia económica: los pagos conciliados (Bs. ${totalConciliado.toFixed(2)}) no cubren el precio acordado (Bs. ${precioEsperado.toFixed(2)}).`,
+        );
+      }
+    }
+  }
+
+  private async enriquecerServicio(sp: ServicioProgramado) {
+    const [pagos, comision, evaluacion, reclamos, reembolso] = await Promise.all([
+      this.pagoRepo.find({ where: { idProgramacion: sp.idProgramacion }, order: { fechaPago: 'ASC' } }),
+      this.comisionRepo.findOne({ where: { idProgramacion: sp.idProgramacion } }),
+      this.evaluacionRepo.findOne({ where: { idProgramacion: sp.idProgramacion } }),
+      this.reclamoRepo.find({ where: { idProgramacion: sp.idProgramacion }, order: { fechaReclamo: 'DESC' } }),
+      this.reembolsoRepo.findOne({ where: { idProgramacion: sp.idProgramacion } }),
+    ]);
+
+    const porcentajeComisionVigente = sp.solicitud.categoria?.porcentajeComision !== undefined
+      ? Number(sp.solicitud.categoria.porcentajeComision)
+      : PORCENTAJE_COMISION_DEFECTO;
+
+    const precioEfectivo =
+      Number(sp.precioAcordado) > 0
+        ? Number(sp.precioAcordado)
+        : sp.cotizacion
+          ? Number(sp.cotizacion.precioTotal)
+          : 0;
+
+    return {
+      idProgramacion: sp.idProgramacion,
+      idCotizacion: sp.cotizacion?.idCotizacion ?? null,
+      precioCotizacion: sp.cotizacion
+        ? Number(sp.cotizacion.precioTotal)
+        : null,
+      precioBloqueadoPorCotizacion: Boolean(
+        sp.cotizacion && Number(sp.cotizacion.precioTotal) > 0,
+      ),
+      estado: sp.estado,
+      fechaServicio: sp.fechaServicio,
+      horaInicio: sp.horaInicio,
+      horaFin: sp.horaFin,
+      precioAcordado: precioEfectivo,
+      anticipoReferencia25: Number((precioEfectivo * PORCENTAJE_ANTICIPO).toFixed(2)),
+      porcentajeComisionVigente,
+      marcadoTerminadoPorTrabajador: sp.marcadoTerminadoPorTrabajador,
+      fechaDeclaracionTrabajador: sp.fechaDeclaracionTrabajador,
+      confirmadoPorCliente: sp.confirmadoPorCliente,
+      fechaConfirmacionCliente: sp.fechaConfirmacionCliente,
+      motivoCancelacion: sp.motivoCancelacion,
+      fechaCancelacion: sp.fechaCancelacion,
+      solicitud: {
+        idSolicitud: sp.solicitud.idSolicitud,
+        descripcion: sp.solicitud.descripcion,
+        ubicacionGeneral: sp.solicitud.ubicacionGeneral,
+        idCategoria: sp.solicitud.categoria?.idCategoria ?? null,
+        categoria: sp.solicitud.categoria?.nombre ?? 'Servicio',
+        porcentajeComisionCategoria: porcentajeComisionVigente,
+        zona: sp.solicitud.zona?.nombre ?? 'Sin zona',
+      },
+      cliente: {
+        idUsuario: sp.solicitud.cliente.idUsuario,
+        nombre: `${sp.solicitud.cliente.nombres} ${sp.solicitud.cliente.apellidos}`,
+      },
+      trabajador: {
+        idUsuario: sp.perfil.usuario.idUsuario,
+        nombre: `${sp.perfil.usuario.nombres} ${sp.perfil.usuario.apellidos}`,
+      },
+      pagos,
+      comision,
+      evaluacion,
+      reclamos,
+      reembolso,
+    };
+  }
+}
