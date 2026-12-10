@@ -4,8 +4,11 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   CreateAdminPayload,
+  CrearSancionPayload,
   EstadoAdministrable,
   RegistroAuditoria,
+  ReportesAdministrativos,
+  SancionUsuario,
   UpdateAdminPayload,
   Usuario,
   PerfilTrabajadorPendiente,
@@ -36,6 +39,21 @@ export class SuperadminService {
 
   listarAuditoria(): Observable<RegistroAuditoria[]> {
     return this.http.get<RegistroAuditoria[]>(`${this.baseUrl}/audit-logs`);
+  }
+
+  listarSanciones(): Observable<SancionUsuario[]> {
+    return this.http.get<SancionUsuario[]>(`${this.baseUrl}/sanctions`);
+  }
+
+  crearSancion(payload: CrearSancionPayload): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.baseUrl}/sanctions`, payload);
+  }
+
+  obtenerReportes(desde?: string, hasta?: string): Observable<ReportesAdministrativos> {
+    const params = new URLSearchParams();
+    if (desde) params.set('desde', desde);
+    if (hasta) params.set('hasta', hasta);
+    return this.http.get<ReportesAdministrativos>(`${this.baseUrl}/reports?${params.toString()}`);
   }
   listarPerfilesPendientes(): Observable<PerfilTrabajadorPendiente[]> {
     return this.http.get<PerfilTrabajadorPendiente[]>(

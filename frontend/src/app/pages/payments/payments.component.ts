@@ -1,28 +1,32 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import {
-  PagoItem,
-  ReclamoItem,
-  ReembolsoItem,
-  ServicioEconomicoItem,
-} from '../../core/models/payments.models';
+import { PagoItem, ReclamoItem, ReembolsoItem, ReputacionTrabajador, ServicioEconomicoItem, } from '../../core/models/payments.models';
 import { AuthService } from '../../core/services/auth.service';
 import { NotificationsService } from '../../core/services/notifications.service';
 import { PaymentsService } from '../../core/services/payments.service';
 import { mensajeDeError } from '../../core/utils/http-error.util';
+
+type FiltroServicio =
+  | 'TODOS'
+  | 'CON_RECLAMOS_ABIERTOS'
+  | 'CON_REEMBOLSOS_PENDIENTES'
+  | 'PAGOS_DISCREPANTES'
+  | 'PENDIENTES_CIERRE';
 
 type ModalTipo =
   | null
   | 'anticipo'
   | 'pagoFinal'
   | 'confirmarPago'
+  | 'resolverDiscrepancia'
   | 'cancelar'
   | 'reembolso'
   | 'evaluar'
   | 'reclamo'
   | 'resolverReclamo'
-  | 'resolverReembolso';
+  | 'resolverReembolso'
+  | 'reputacion';
 
 @Component({
   selector: 'app-payments',
@@ -48,10 +52,64 @@ export class PaymentsComponent implements OnInit {
   protected readonly reclamoSeleccionado = signal<ReclamoItem | null>(null);
   protected readonly reembolsoSeleccionado = signal<ReembolsoItem | null>(null);
 
+  protected readonly reputacionSeleccionada = signal<ReputacionTrabajador | null>(null);
+  protected readonly reputacionTrabajadorNombre = signal('');
+  protected readonly filtroActivo = signal<FiltroServicio>('TODOS');
+  protected readonly filtroEstadoReclamoAdmin = signal<string>('TODOS');
+  protected readonly filtroEstadoReembolsoAdmin = signal<string>('TODOS');
+  protected readonly reclamosAdmin = signal<ReclamoItem[]>([]);
+  protected readonly reembolsosAdmin = signal<ReembolsoItem[]>([]);
+
+  protected readonly contadores = computed(() => {
+    const lista = this.servicios();
+    return {
+      total: lista.length,
+      reclamosAbiertos: lista.filter((s) =>
+        s.reclamos.some((r) => r.estado === 'ABIERTO' || r.estado === 'EN_REVISION'),
+      ).length,
+      reembolsosPendientes: lista.filter((s) => s.reembolso?.estado === 'PENDIENTE').length,
+      discrepantes: lista.filter((s) => s.pagos.some((p) => p.estado === 'DISCREPANTE')).length,
+      pendientesCierre: lista.filter(
+        (s) => s.estado === 'PROGRAMADO' || s.estado === 'EN_PROCESO',
+      ).length,
+    };
+  });
+
+  protected readonly serviciosFiltrados = computed(() => {
+    const filtro = this.filtroActivo();
+    const lista = this.servicios();
+    switch (filtro) {
+      case 'CON_RECLAMOS_ABIERTOS':
+        return lista.filter((s) =>
+          s.reclamos.some((r) => r.estado === 'ABIERTO' || r.estado === 'EN_REVISION'),
+        );
+      case 'CON_REEMBOLSOS_PENDIENTES':
+        return lista.filter((s) => s.reembolso?.estado === 'PENDIENTE');
+      case 'PAGOS_DISCREPANTES':
+        return lista.filter((s) => s.pagos.some((p) => p.estado === 'DISCREPANTE'));
+      case 'PENDIENTES_CIERRE':
+        return lista.filter((s) => s.estado === 'PROGRAMADO' || s.estado === 'EN_PROCESO');
+      default:
+        return lista;
+    }
+  });
+
+  protected readonly reclamosAdminFiltrados = computed(() => {
+    const estado = this.filtroEstadoReclamoAdmin();
+    const lista = this.reclamosAdmin();
+    return estado === 'TODOS' ? lista : lista.filter((r) => r.estado === estado);
+  });
+  protected readonly miReputacion = signal<ReputacionTrabajador | null>(null);
   protected readonly rolActivo = computed(() => this.auth.usuario()?.rolActivo ?? 'CLIENTE');
   protected readonly esAdmin = computed(
     () => this.rolActivo() === 'ADMIN' || this.rolActivo() === 'SUPERADMIN',
   );
+
+  protected readonly reembolsosAdminFiltrados = computed(() => {
+    const estado = this.filtroEstadoReembolsoAdmin();
+    const lista = this.reembolsosAdmin();
+    return estado === 'TODOS' ? lista : lista.filter((r) => r.estado === estado);
+  });
 
   // Formularios
   protected readonly formAnticipo = this.fb.nonNullable.group({
@@ -104,6 +162,28 @@ export class PaymentsComponent implements OnInit {
       next: (lista) => {
         this.servicios.set(lista);
         this.cargando.set(false);
+        const user = this.auth.usuario();
+        if (this.esAdmin()) {
+          this.paymentsService.listarReclamos().subscribe({
+            next: (recs) => this.reclamosAdmin.set(recs),
+            error: () => this.reclamosAdmin.set([]),
+          });
+          this.paymentsService.listarReembolsosAdmin().subscribe({
+            next: (reembs) => this.reembolsosAdmin.set(reembs),
+            error: () => this.reembolsosAdmin.set([]),
+          });
+        } else {
+          this.reclamosAdmin.set([]);
+          this.reembolsosAdmin.set([]);
+        }
+        if (user && this.rolActivo() === 'TRABAJADOR') {
+          this.paymentsService.obtenerReputacionTrabajador(user.id).subscribe({
+            next: (rep) => this.miReputacion.set(rep),
+            error: () => this.miReputacion.set(null),
+          });
+        } else {
+          this.miReputacion.set(null);
+        }
       },
       error: (err: unknown) => {
         this.cargando.set(false);
@@ -121,10 +201,15 @@ export class PaymentsComponent implements OnInit {
 
     if (tipo === 'anticipo') {
       this.formAnticipo.reset({ precioAcordado: sp.precioAcordado || 100, referencia: '' });
+      if (sp.precioBloqueadoPorCotizacion) {
+        this.formAnticipo.controls.precioAcordado.disable();
+      } else {
+        this.formAnticipo.controls.precioAcordado.enable();
+      }
     } else if (tipo === 'pagoFinal') {
       const saldo = Number((sp.precioAcordado * 0.75).toFixed(2));
       this.formPagoFinal.reset({ monto: saldo > 0 ? saldo : sp.precioAcordado, referencia: '' });
-    } else if (tipo === 'confirmarPago' && pago) {
+    } else if ((tipo === 'confirmarPago' || tipo === 'resolverDiscrepancia') && pago) {
       this.formConfirmarPago.reset({ montoReportado: Number(pago.monto), referencia: pago.referencia ?? '' });
     } else if (tipo === 'cancelar' || tipo === 'reembolso') {
       this.formMotivo.reset({ motivo: '' });
@@ -147,8 +232,23 @@ export class PaymentsComponent implements OnInit {
     this.modalActivo.set('resolverReembolso');
   }
 
+  protected verReputacionTrabajador(idTrabajador: string, nombreTrabajador: string): void {
+    this.error.set('');
+    this.reputacionTrabajadorNombre.set(nombreTrabajador);
+    this.reputacionSeleccionada.set(null);
+    this.modalActivo.set('reputacion');
+    this.paymentsService.obtenerReputacionTrabajador(idTrabajador).subscribe({
+      next: (rep) => this.reputacionSeleccionada.set(rep),
+      error: (err: unknown) => {
+        this.modalActivo.set(null);
+        this.error.set(mensajeDeError(err, 'No se pudo cargar la reputación del trabajador.'));
+      },
+    });
+  }
+
   protected cerrarModal(): void {
     if (this.procesando()) return;
+    this.formAnticipo.controls.precioAcordado.enable();
     this.modalActivo.set(null);
   }
 
@@ -172,10 +272,22 @@ export class PaymentsComponent implements OnInit {
 
   protected enviarConfirmacionPago(): void {
     const pago = this.pagoSeleccionado();
-    if (!pago || this.formConfirmarPago.invalid) return;
+    if (!pago) return;
+    if (this.formConfirmarPago.invalid) {
+      this.formConfirmarPago.markAllAsTouched();
+      this.error.set('Ingresa un monto válido mayor a 0.');
+      return;
+    }
+    const esAdminResolving = this.modalActivo() === 'resolverDiscrepancia';
+    const obs$ = esAdminResolving
+      ? this.paymentsService.resolverDiscrepanciaPago(pago.idPago, this.formConfirmarPago.getRawValue())
+      : this.paymentsService.confirmarPagoBilateral(pago.idPago, this.formConfirmarPago.getRawValue());
+
     this.ejecutarAccion(
-      this.paymentsService.confirmarPagoBilateral(pago.idPago, this.formConfirmarPago.getRawValue()),
-      'Confirmación de pago registrada correctamente.',
+      obs$,
+      esAdminResolving
+        ? 'Discrepancia conciliada administrativamente.'
+        : 'Confirmación de pago registrada correctamente.',
     );
   }
 
@@ -195,7 +307,12 @@ export class PaymentsComponent implements OnInit {
 
   protected enviarCancelacion(): void {
     const sp = this.servicioSeleccionado();
-    if (!sp || this.formMotivo.invalid) return;
+    if (!sp) return;
+    if (this.formMotivo.invalid) {
+      this.formMotivo.markAllAsTouched();
+      this.error.set('El motivo de cancelación es obligatorio y debe tener al menos 5 caracteres.');
+      return;
+    }
     this.ejecutarAccion(
       this.paymentsService.cancelarServicio(sp.idProgramacion, this.formMotivo.getRawValue().motivo),
       'Servicio contratado cancelado correctamente.',
@@ -204,7 +321,12 @@ export class PaymentsComponent implements OnInit {
 
   protected enviarReembolso(): void {
     const sp = this.servicioSeleccionado();
-    if (!sp || this.formMotivo.invalid) return;
+    if (!sp) return;
+    if (this.formMotivo.invalid) {
+      this.formMotivo.markAllAsTouched();
+      this.error.set('El motivo de reembolso es obligatorio y debe tener al menos 5 caracteres.');
+      return;
+    }
     this.ejecutarAccion(
       this.paymentsService.solicitarReembolso(sp.idProgramacion, this.formMotivo.getRawValue().motivo),
       'Solicitud de reembolso enviada para revisión administrativa.',
@@ -222,7 +344,12 @@ export class PaymentsComponent implements OnInit {
 
   protected enviarReclamo(): void {
     const sp = this.servicioSeleccionado();
-    if (!sp || this.formReclamo.invalid) return;
+    if (!sp) return;
+    if (this.formReclamo.invalid) {
+      this.formReclamo.markAllAsTouched();
+      this.error.set('La descripción del reclamo es obligatoria y debe tener al menos 10 caracteres.');
+      return;
+    }
     this.ejecutarAccion(
       this.paymentsService.crearReclamo(sp.idProgramacion, this.formReclamo.getRawValue()),
       'Reclamo registrado dentro del plazo de 7 días para revisión administrativa.',
@@ -231,7 +358,12 @@ export class PaymentsComponent implements OnInit {
 
   protected enviarResolucionReclamo(): void {
     const rec = this.reclamoSeleccionado();
-    if (!rec || this.formResolverReclamo.invalid) return;
+    if (!rec) return;
+    if (this.formResolverReclamo.invalid) {
+      this.formResolverReclamo.markAllAsTouched();
+      this.error.set('La resolución administrativa es obligatoria y debe tener al menos 5 caracteres.');
+      return;
+    }
     this.ejecutarAccion(
       this.paymentsService.resolverReclamo(rec.idReclamo, this.formResolverReclamo.getRawValue()),
       'Resolución del reclamo guardada en auditoría.',
@@ -260,6 +392,7 @@ export class PaymentsComponent implements OnInit {
     obs$.subscribe({
       next: () => {
         this.procesando.set(false);
+        this.formAnticipo.controls.precioAcordado.enable();
         this.modalActivo.set(null);
         this.mensaje.set(exitoMsg);
         this.cargarServicios();
