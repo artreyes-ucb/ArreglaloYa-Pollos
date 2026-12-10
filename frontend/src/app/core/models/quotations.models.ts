@@ -15,6 +15,44 @@ export interface ResponderCotizacionPayload {
   decision: DecisionCotizacion;
 }
 
+export type EstadoIncremento = 'PENDIENTE' | 'APROBADO' | 'RECHAZADO';
+
+export type DecisionIncremento = 'APROBADO' | 'RECHAZADO';
+
+export interface CrearIncrementoCotizacionPayload {
+  montoIncremento: number;
+  motivo: string;
+  detalle?: string;
+}
+
+export interface ResponderIncrementoCotizacionPayload {
+  decision: DecisionIncremento;
+}
+
+export interface IncrementoCotizacionItem {
+  idIncremento: string;
+  idCotizacion: string | null;
+  idSolicitud: string | null;
+  motivo: string;
+  precioAnterior: number;
+  montoIncremento: number;
+  precioNuevo: number;
+  conceptosAdicionales: { detalle?: string } | null;
+  estado: EstadoIncremento;
+  fechaSolicitud: string;
+  fechaRespuesta: string | null;
+  usuarioDecision: {
+    idUsuario: string;
+    nombres: string;
+    apellidos: string;
+  } | null;
+  trabajador: {
+    idPerfil: string;
+    nombres: string;
+    apellidos: string;
+  } | null;
+}
+
 export interface TrabajadorCotizacion {
   idPerfil: string;
   nombres: string;

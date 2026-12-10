@@ -3,11 +3,13 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
+  CategoriaComisionItem,
   ComisionItem,
   EvaluacionItem,
   PagoItem,
   ReclamoItem,
   ReembolsoItem,
+  ReputacionTrabajador,
   ServicioEconomicoItem,
 } from '../models/payments.models';
 
@@ -15,6 +17,20 @@ import {
 export class PaymentsService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${environment.apiUrl}/payments`;
+
+  listarCategoriasComision(): Observable<CategoriaComisionItem[]> {
+    return this.http.get<CategoriaComisionItem[]>(`${this.baseUrl}/categories/commissions`);
+  }
+
+  actualizarComisionCategoria(
+    idCategoria: number,
+    porcentajeComision: number,
+  ): Observable<CategoriaComisionItem> {
+    return this.http.patch<CategoriaComisionItem>(
+      `${this.baseUrl}/categories/${idCategoria}/commission`,
+      { porcentajeComision },
+    );
+  }
 
   listarMisServicios(): Observable<ServicioEconomicoItem[]> {
     return this.http.get<ServicioEconomicoItem[]>(`${this.baseUrl}/services`);
@@ -123,5 +139,26 @@ export class PaymentsService {
       `${this.baseUrl}/reclamos/${idReclamo}/resolve`,
       payload,
     );
+  }
+
+  obtenerReputacionTrabajador(idTrabajador: string): Observable<ReputacionTrabajador> {
+    return this.http.get<ReputacionTrabajador>(
+      `${this.baseUrl}/workers/${idTrabajador}/reputation`,
+    );
+  }
+
+  listarReclamos(): Observable<ReclamoItem[]> {
+    return this.http.get<ReclamoItem[]>(`${this.baseUrl}/reclamos`);
+  }
+
+  listarReembolsosAdmin(): Observable<ReembolsoItem[]> {
+    return this.http.get<ReembolsoItem[]>(`${this.baseUrl}/reembolsos`);
+  }
+
+  resolverDiscrepanciaPago(
+    idPago: string,
+    payload: { montoReportado: number; referencia?: string },
+  ): Observable<PagoItem> {
+    return this.http.patch<PagoItem>(`${this.baseUrl}/${idPago}/resolve-discrepancy`, payload);
   }
 }
