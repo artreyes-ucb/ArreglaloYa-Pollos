@@ -40,6 +40,7 @@ describe('RequestsService (Bloque 3)', () => {
   let perfilRepo: Record<string, jest.Mock>;
   let programacionRepo: Record<string, jest.Mock>;
   let historialRepo: Record<string, jest.Mock>;
+  let cotizacionRepo: Record<string, jest.Mock>;
   let auditService: { registrarEvento: jest.Mock };
   let notificationsService: {
     crearNotificacion: jest.Mock;
@@ -49,19 +50,24 @@ describe('RequestsService (Bloque 3)', () => {
 
   beforeEach(() => {
     solicitudRepo = {
-      find: jest.fn(),
+      find: jest.fn().mockResolvedValue([]),
       findOne: jest.fn(),
+      count: jest.fn().mockResolvedValue(0),
       save: jest.fn((entity: unknown) => Promise.resolve(entity)),
       createQueryBuilder: jest.fn(),
     };
     categoriaRepo = { find: jest.fn(), findOne: jest.fn() };
     zonaRepo = { find: jest.fn(), findOne: jest.fn() };
     perfilRepo = { findOne: jest.fn(), createQueryBuilder: jest.fn() };
-    programacionRepo = { find: jest.fn(), findOne: jest.fn() };
+    programacionRepo = { find: jest.fn(), findOne: jest.fn().mockResolvedValue(null) };
     historialRepo = {
-      find: jest.fn(),
+      find: jest.fn().mockResolvedValue([]),
       create: jest.fn((entity: unknown) => entity),
       save: jest.fn((entity: unknown) => Promise.resolve(entity)),
+    };
+    cotizacionRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn().mockResolvedValue(null),
     };
     auditService = { registrarEvento: jest.fn().mockResolvedValue(undefined) };
     notificationsService = {
@@ -80,6 +86,7 @@ describe('RequestsService (Bloque 3)', () => {
       perfilRepo as never,
       programacionRepo as never,
       historialRepo as never,
+      cotizacionRepo as never,
       auditService as unknown as AuditService,
       notificationsService as unknown as NotificationsService,
     );
@@ -163,6 +170,160 @@ describe('RequestsService (Bloque 3)', () => {
         'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
         { motivo: 'Cambio de planes' },
       ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('notifica masivamente a trabajadores cotizantes cuando el cliente modifica una solicitud (CU-14 A4)', async () => {
+    const cliente = crearUsuarioMock({ idUsuario: 'cliente-1' });
+    const idSolicitud = '99999999-9999-4999-8999-999999999999';
+    const solicitudActual = {
+      idSolicitud,
+      estado: ESTADO_SOLICITUD.EN_COTIZACION,
+      descripcion: 'Fuga original en cocina',
+      ubicacionGeneral: 'Cala Cala',
+      fechaPreferida: null,
+      fechaPublicacion: new Date(),
+      fechaVencimiento: new Date(Date.now() + 20 * 86400000),
+      cliente,
+      categoria: { idCategoria: 1, nombre: 'Plomería' },
+      zona: { idZona: 1, nombre: 'Cercado - Norte' },
+      fotografias: [],
+    };
+
+    solicitudRepo.findOne.mockResolvedValue(solicitudActual);
+
+    const managerMock = {
+      getRepository: jest.fn((entity: { name?: string }) => {
+        if (entity?.name === 'SolicitudServicio') {
+          return { save: jest.fn((s: unknown) => Promise.resolve(s)) };
+        }
+        return {
+          create: jest.fn((e: unknown) => e),
+          save: jest.fn((e: unknown) => Promise.resolve(e)),
+          delete: jest.fn().mockResolvedValue(undefined),
+        };
+      }),
+    };
+    (dataSource.transaction as jest.Mock).mockImplementation(
+      async (cb: (m: unknown) => Promise<unknown>) => cb(managerMock),
+    );
+
+    cotizacionRepo.find.mockResolvedValue([
+      {
+        idCotizacion: 'cot-1',
+        estado: 'ENVIADA',
+        perfil: { usuario: { idUsuario: 'trabajador-1' } },
+      },
+      {
+        idCotizacion: 'cot-2',
+        estado: 'ENVIADA',
+        perfil: { usuario: { idUsuario: 'trabajador-2' } },
+      },
+      {
+        idCotizacion: 'cot-dup',
+        estado: 'ENVIADA',
+        perfil: { usuario: { idUsuario: 'trabajador-1' } },
+      },
+    ]);
+
+    const detalle = await service.modificarSolicitud(cliente, idSolicitud, {
+      descripcion: 'Fuga urgente en tubería principal de cocina y cambio de sifón',
+    });
+
+    expect(detalle.descripcion).toContain('cambio de sifón');
+    expect(cotizacionRepo.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { solicitud: { idSolicitud }, estado: 'ENVIADA' },
+      }),
+    );
+    expect(notificationsService.crearNotificacionesMasivas).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          idUsuario: 'trabajador-1',
+          tipo: 'SOLICITUD_MODIFICADA',
+          entidadRelacionada: 'solicitudes_servicio',
+          idEntidadRelacionada: idSolicitud,
+        }),
+        expect.objectContaining({
+          idUsuario: 'trabajador-2',
+          tipo: 'SOLICITUD_MODIFICADA',
+        }),
+      ]),
+    );
+    expect(
+      (notificationsService.crearNotificacionesMasivas.mock.calls[0][0] as unknown[]).length,
+    ).toBe(2);
+    expect(notificationsService.crearNotificacion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idUsuario: 'cliente-1',
+        tipo: 'SOLICITUD_MODIFICADA',
+      }),
+    );
+  });
+
+  it('calcula el resumen administrativo de vigencia y próximas solicitudes a vencer (RF-09)', async () => {
+    const ahora = Date.now();
+    const cliente = crearUsuarioMock({});
+
+    solicitudRepo.find.mockResolvedValue([
+      {
+        idSolicitud: '11111111-aaaa-4aaa-8aaa-111111111111',
+        estado: ESTADO_SOLICITUD.ACTIVA,
+        fechaPublicacion: new Date(ahora - 5 * 86400000),
+        fechaVencimiento: new Date(ahora + 25 * 86400000),
+        cliente,
+        categoria: { idCategoria: 1, nombre: 'Plomería' },
+        zona: { idZona: 1, nombre: 'Cercado - Norte' },
+      },
+      {
+        idSolicitud: '22222222-aaaa-4aaa-8aaa-222222222222',
+        estado: ESTADO_SOLICITUD.PRIORIDAD_REDUCIDA,
+        fechaPublicacion: new Date(ahora - 28 * 86400000),
+        fechaVencimiento: new Date(ahora + 2 * 86400000),
+        cliente,
+        categoria: { idCategoria: 2, nombre: 'Electricidad' },
+        zona: { idZona: 2, nombre: 'Cercado - Centro' },
+      },
+      {
+        idSolicitud: '33333333-aaaa-4aaa-8aaa-333333333333',
+        estado: ESTADO_SOLICITUD.EN_COTIZACION,
+        fechaPublicacion: new Date(ahora - 31 * 86400000),
+        fechaVencimiento: new Date(ahora - 1 * 86400000),
+        cliente,
+        categoria: { idCategoria: 3, nombre: 'Albañilería' },
+        zona: { idZona: 3, nombre: 'Cercado - Sur' },
+      },
+    ]);
+    solicitudRepo.count.mockResolvedValue(4);
+
+    const resumen = await service.obtenerResumenVigencia();
+
+    expect(resumen.totales).toEqual({
+      activas: 1,
+      enCotizacion: 1,
+      prioridadReducida: 1,
+      vencidas: 4,
+      pendientesPerdidaPrioridad: 1,
+      pendientesCaducidad: 1,
+    });
+    expect(resumen.reglas.diasPerdidaPrioridad).toBe(3);
+    expect(resumen.reglas.diasCaducidadMaxima).toBe(30);
+    expect(resumen.proximasAVencer).toHaveLength(3);
+    expect(resumen.proximasAVencer[0].listaParaCaducar).toBe(true);
+    expect(resumen.proximasAVencer[2].superoLimitePrioridad).toBe(true);
+  });
+
+  it('rechaza fechas preferidas anteriores a hoy al crear solicitud (CU-01)', async () => {
+    const cliente = crearUsuarioMock({});
+
+    await expect(
+      service.crearSolicitud(cliente, {
+        idCategoria: 1,
+        idZona: 1,
+        descripcion: 'Reparar fuga urgente en grifería del baño',
+        ubicacionGeneral: 'Barrio Cala Cala',
+        fechaPreferida: '2020-01-01',
+      }),
     ).rejects.toThrow(BadRequestException);
   });
 

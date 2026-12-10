@@ -186,6 +186,21 @@ export class RequestsController {
     return this.requestsService.buscarParaTrabajador(usuario, filtros);
   }
 
+  @Get('vigencia/resumen')
+  @Roles(Rol.ADMIN, Rol.SUPERADMIN)
+  @ApiOperation({
+    summary: 'Consultar resumen de vigencia y solicitudes próximas a vencer (RF-09)',
+    description:
+      'Devuelve el conteo de solicitudes ACTIVAS, EN_COTIZACION, PRIORIDAD_REDUCIDA (>3 días), VENCIDAS (>30 días) y las solicitudes próximas a caducar.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Resumen de vigencia obtenido correctamente',
+  })
+  obtenerResumenVigencia() {
+    return this.requestsService.obtenerResumenVigencia();
+  }
+
   @Post('vigencia/evaluar')
   @Roles(Rol.ADMIN, Rol.SUPERADMIN)
   @ApiOperation({
@@ -197,8 +212,8 @@ export class RequestsController {
     status: 201,
     description: 'Resumen de solicitudes evaluadas y actualizadas',
   })
-  evaluarVigencia() {
-    return this.requestsService.evaluarVigenciaSolicitudes(true);
+  evaluarVigencia(@CurrentUser() usuario: Usuario) {
+    return this.requestsService.evaluarVigenciaSolicitudes(true, usuario.idUsuario);
   }
 
   @Get(':id')
