@@ -19,6 +19,9 @@
   @if (error() && !modalActivo()) {
     <div class="alert alert--error" role="alert">{{ error() }}</div>
   }
+  @if (errorIncrementos()) {
+    <div class="alert alert--error" role="alert">{{ errorIncrementos() }}</div>
+  }
 
   @if (rolActivo() === 'TRABAJADOR' && miReputacion(); as rep) {
     <div class="card" style="margin-bottom: 1rem;">
@@ -271,6 +274,47 @@
             }
           </div>
 
+          <!-- Incrementos de precio (CU-03 / RF-11 / RN-07) -->
+          @if (sp.idCotizacion) {
+            <div class="sub-box">
+              <h3>Incrementos de precio</h3>
+              @if (cargandoIncrementos()) {
+                <p class="text-muted">Cargando incrementos…</p>
+              } @else if (incrementosDe(sp).length === 0) {
+                <p class="text-muted">Sin incrementos solicitados.</p>
+              } @else {
+                @for (inc of incrementosDe(sp); track inc.idIncremento) {
+                  <div class="pago-row">
+                    <div>
+                      <span class="badge" [class.badge--activo]="inc.estado === 'APROBADO'" [class.badge--inactivo]="inc.estado === 'RECHAZADO'">
+                        {{ inc.estado }}
+                      </span>
+                      <strong> {{ inc.motivo }}</strong>
+                      <div class="field__hint">
+                        Precio anterior: Bs. {{ inc.precioAnterior | number: '1.2-2' }} ·
+                        Incremento: Bs. {{ inc.montoIncremento | number: '1.2-2' }} ·
+                        Nuevo total: Bs. {{ inc.precioNuevo | number: '1.2-2' }}
+                        @if (inc.conceptosAdicionales?.detalle) {
+                          · Detalle: {{ inc.conceptosAdicionales?.detalle }}
+                        }
+                      </div>
+                    </div>
+                    @if (rolActivo() === 'CLIENTE' && inc.estado === 'PENDIENTE') {
+                      <div class="inline-stack">
+                        <button class="btn btn--primary btn--sm" type="button" [disabled]="incrementoRespondiendo() !== null" (click)="responderIncremento(inc, 'APROBADO')">
+                          Aprobar
+                        </button>
+                        <button class="btn btn--danger-ghost btn--sm" type="button" [disabled]="incrementoRespondiendo() !== null" (click)="responderIncremento(inc, 'RECHAZADO')">
+                          Rechazar
+                        </button>
+                      </div>
+                    }
+                  </div>
+                }
+              }
+            </div>
+          }
+
           <!-- Comisión del 5% / 95% (CU-20 / RN-09) -->
           @if (sp.comision; as com) {
             <div class="sub-box sub-box--info">
@@ -372,6 +416,11 @@
                   Marcar como terminado
                 </button>
               }
+              @if (sp.idCotizacion && !incrementoPendiente(sp) && sp.estado !== 'CANCELADO' && sp.estado !== 'COMPLETADO') {
+                <button class="btn btn--secondary btn--sm" type="button" (click)="abrirModal('incremento', sp)">
+                  Solicitar incremento de precio
+                </button>
+              }
               @if (sp.estado === 'PROGRAMADO' || sp.estado === 'EN_PROCESO') {
                 <button class="btn btn--danger-ghost btn--sm" type="button" (click)="abrirModal('cancelar', sp)">
                   Cancelar servicio
@@ -400,6 +449,7 @@
             @case ('reembolso') { Solicitar reembolso de anticipo }
             @case ('evaluar') { Calificar trabajador (1–5) }
             @case ('reclamo') { Presentar reclamo formal }
+            @case ('incremento') { Solicitar incremento de precio }
             @case ('resolverReclamo') { Resolver reclamo (Admin) }
             @case ('resolverReembolso') { Resolver reembolso (Admin) }
             @case ('reputacion') { Reputación y reseñas — {{ reputacionTrabajadorNombre() }} }
@@ -515,6 +565,40 @@
               <input type="text" formControlName="evidenciaUrl" placeholder="https://..." />
             </div>
             <button class="btn btn--danger" type="submit" [disabled]="procesando()">Enviar reclamo</button>
+          </form>
+        }
+
+        @if (modalActivo() === 'incremento') {
+          <form [formGroup]="formIncremento" (ngSubmit)="enviarIncremento()" class="stack">
+            <p class="field__hint">
+              Precio actual del servicio:
+              <strong>Bs. {{ precioActualServicio(servicioSeleccionado()) | number: '1.2-2' }}</strong>.
+              El cliente deberá aprobar el incremento antes de que se aplique.
+            </p>
+            <div class="field">
+              <label>Monto adicional (Bs.) *</label>
+              <input type="number" step="0.01" min="0.01" formControlName="montoIncremento" />
+              @if (formIncremento.controls.montoIncremento.touched && formIncremento.controls.montoIncremento.invalid) {
+                <span class="field__hint">Introduce un monto mayor a cero.</span>
+              }
+            </div>
+            <div class="field">
+              <label>Motivo *</label>
+              <input type="text" formControlName="motivo" placeholder="Ej. Materiales adicionales requeridos" />
+            </div>
+            <div class="field">
+              <label>Detalle (opcional)</label>
+              <textarea rows="3" formControlName="detalle" placeholder="Explica qué justifica el incremento..."></textarea>
+            </div>
+            <div class="sub-box sub-box--info">
+              Nuevo total estimado:
+              <strong>
+                Bs. {{ (precioActualServicio(servicioSeleccionado()) + formIncremento.controls.montoIncremento.value) | number: '1.2-2' }}
+              </strong>
+            </div>
+            <button class="btn btn--primary" type="submit" [disabled]="procesando()">
+              Solicitar incremento
+            </button>
           </form>
         }
 

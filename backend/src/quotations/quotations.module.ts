@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { Cotizacion } from '../entities/cotizacion.entity';
+import { IncrementoCotizacion } from '../entities/incremento-cotizacion.entity';
 import { SolicitudServicio } from '../entities/solicitud-servicio.entity';
 import { PerfilTrabajador } from '../entities/perfil-trabajador.entity';
 
@@ -15,6 +16,7 @@ import { QuotationsService } from './quotations.service';
   imports: [
     TypeOrmModule.forFeature([
       Cotizacion,
+      IncrementoCotizacion,
       SolicitudServicio,
       PerfilTrabajador,
     ]),
