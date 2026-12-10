@@ -745,6 +745,7 @@ export class WorkersService {
         solicitud,
         perfil,
         cotizacion: cotizacionAceptada,
+        precioAcordado: cotizacionAceptada.precioTotal,
         precioAcordado: Number(cotizacionAceptada.precioTotal).toFixed(2),
         fechaServicio: dto.fechaServicio,
         horaInicio: dto.horaInicio,
