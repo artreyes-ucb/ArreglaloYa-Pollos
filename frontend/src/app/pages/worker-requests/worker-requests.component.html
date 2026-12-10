@@ -315,6 +315,10 @@
                     @if (v.estado === "SOLICITADA" && !esSolicitanteVisita(v)) { <button type="button" class="btn btn--primary btn--sm" [disabled]="guardandoVisita()" (click)="responderVisita(v,'ACEPTADA')">Aceptar</button> }
                     @if (v.estado === "SOLICITADA" && !esSolicitanteVisita(v)) { <button type="button" class="btn btn--secondary btn--sm" [disabled]="guardandoVisita()" (click)="responderVisita(v,'RECHAZADA')">Rechazar</button> }
                     <button type="button" class="btn btn--secondary btn--sm" [disabled]="guardandoVisita()" (click)="responderVisita(v,'CANCELADA')">Cancelar visita</button>
+                    @if (puedeFinalizarVisita(v)) {
+                      <button type="button" class="btn btn--primary btn--sm" [disabled]="guardandoVisita()" (click)="responderVisita(v,'REALIZADA')">Marcar realizada</button>
+                      <button type="button" class="btn btn--secondary btn--sm" [disabled]="guardandoVisita()" (click)="responderVisita(v,'NO_REALIZADA')">No realizada</button>
+                    }
                     @if (!v.trabajador) { <span class="field__hint">Para reprogramar, primero debe existir un trabajador asignado a la visita.</span> }
                     @else if (puedeSolicitarReprogramacion(v)) { <button type="button" class="btn btn--secondary btn--sm" [disabled]="guardandoReprogramacion()" (click)="iniciarReprogramacion(v)">Reprogramar</button> }
                   </div>

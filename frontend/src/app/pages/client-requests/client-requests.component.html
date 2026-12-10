@@ -393,10 +393,21 @@
           @if (errorVisitas()) { <div class="alert alert-error">{{ errorVisitas() }}</div> }
           <form [formGroup]="visitaForm" (ngSubmit)="solicitarVisita()" class="quotation-card">
             <div class="price-grid">
+              <label>Trabajador
+                <select formControlName="idPerfil">
+                  <option value="">Sin asignar</option>
+                  @for (t of trabajadoresCotizacion(); track t.idPerfil) {
+                    <option [value]="t.idPerfil">{{ t.nombre }}</option>
+                  }
+                </select>
+              </label>
               <label>Fecha<input type="date" formControlName="fechaPropuesta"></label>
               <label>Hora<input type="time" formControlName="horaPropuesta"></label>
               <label>Nota<input type="text" formControlName="resultado" placeholder="Opcional"></label>
             </div>
+            @if (trabajadoresCotizacion().length === 0) {
+              <small class="field__hint">Aún no hay cotizaciones de trabajadores para esta solicitud; la visita quedará sin trabajador asignado.</small>
+            }
             <div class="quotation-actions"><button type="submit" class="btn btn-primary" [disabled]="guardandoVisita()">{{ guardandoVisita() ? 'Guardando...' : 'Solicitar visita' }}</button></div>
           </form>
           @if (cargandoVisitas()) { <p>Cargando visitas...</p> }

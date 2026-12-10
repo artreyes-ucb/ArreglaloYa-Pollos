@@ -90,13 +90,13 @@
           </div>
 
           <div class="notif-item__actions">
-            @if (item.entidadRelacionada === 'solicitudes_servicio') {
+            @if (puedeAbrirReferencia(item)) {
               <button
                 type="button"
                 class="btn btn--secondary btn--sm"
                 (click)="abrirReferencia(item)"
               >
-                Ir a solicitudes
+                {{ etiquetaReferencia(item) }}
               </button>
             }
 

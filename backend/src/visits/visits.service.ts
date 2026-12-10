@@ -1,6 +1,6 @@
 ﻿import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { Rol } from '../common/enums/rol.enum';
 import { Cotizacion } from '../entities/cotizacion.entity';
 import { DisponibilidadTrabajador } from '../entities/disponibilidad-trabajador.entity';
@@ -30,6 +30,9 @@ import {
 
 const ESTADOS_SOLICITUD_VISITA = ['ACTIVA', 'EN_COTIZACION', 'CONTRATADA', 'PROGRAMADA'];
 const ESTADOS_VISITA_REPROGRAMABLE = ['SOLICITADA', 'ACEPTADA'];
+// CU-15 A: el cliente solo puede asignar a un trabajador que haya cotizado
+// para esa misma solicitud y cuya cotización siga vigente.
+const ESTADOS_COTIZACION_VISITA = ['ENVIADA', 'ACEPTADA'];
 
 const TRANSICIONES_VISITA: Record<string, string[]> = {
   SOLICITADA: ['ACEPTADA', 'RECHAZADA', 'CANCELADA'],
@@ -85,6 +88,25 @@ export class VisitsService {
         });
         if (!perfilBloqueado) throw new NotFoundException('Perfil de trabajador no encontrado.');
         this.asegurarPerfilAprobado(perfilBloqueado);
+
+        // CU-15 A: el trabajador asignado por el cliente debe tener una
+        // cotización vigente para esta solicitud; no se aceptan perfiles
+        // arbitrarios aunque existan y estén aprobados.
+        if (usuario.rolActivo === Rol.CLIENTE) {
+          const cotizacion = await manager.getRepository(Cotizacion).findOne({
+            where: {
+              solicitud: { idSolicitud: solicitud.idSolicitud },
+              perfil: { idPerfil: perfilBloqueado.idPerfil },
+              estado: In(ESTADOS_COTIZACION_VISITA),
+            },
+          });
+          if (!cotizacion) {
+            throw new BadRequestException(
+              'El trabajador seleccionado no tiene una cotización vigente para esta solicitud.',
+            );
+          }
+        }
+
         await this.validarAgendaTrabajador(
           manager,
           perfilBloqueado.idPerfil,

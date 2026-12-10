@@ -84,7 +84,25 @@ export class ClientRequestsComponent implements OnInit {
   protected readonly guardandoReprogramacion = signal(false);
   protected readonly reprogramandoVisitaId = signal<string | null>(null);
   protected readonly respuestaReprogramacionId = signal<string | null>(null);
+  // CU-15 A: trabajadores que ya cotizaron para la solicitud, para que el
+  // cliente solo pueda asignar la visita a uno de ellos.
+  protected readonly trabajadoresCotizacion = computed(() => {
+    const mapa = new Map<string, { idPerfil: string; nombre: string }>();
+    for (const cotizacion of this.cotizaciones()) {
+      const trabajador = cotizacion.trabajador;
+      if (!trabajador?.idPerfil) continue;
+      if (!['ENVIADA', 'ACEPTADA'].includes(cotizacion.estado)) continue;
+      if (!mapa.has(trabajador.idPerfil)) {
+        mapa.set(trabajador.idPerfil, {
+          idPerfil: trabajador.idPerfil,
+          nombre: `${trabajador.nombres} ${trabajador.apellidos}`.trim(),
+        });
+      }
+    }
+    return [...mapa.values()];
+  });
   protected readonly visitaForm = this.fb.nonNullable.group({
+    idPerfil: [''],
     fechaPropuesta: ['', [Validators.required]],
     horaPropuesta: ['', [Validators.required]],
     resultado: [''],
@@ -408,6 +426,7 @@ export class ClientRequestsComponent implements OnInit {
     this.errorIncrementos.set('');
     this.visitas.set([]);
     this.errorVisitas.set('');
+    this.visitaForm.reset({ idPerfil: '', fechaPropuesta: '', horaPropuesta: '', resultado: '' });
 
     this.requestsService.obtenerDetalle(solicitud.idSolicitud).subscribe({
       next: (detalle) => {
@@ -446,6 +465,12 @@ export class ClientRequestsComponent implements OnInit {
     this.quotationsService.listarPorSolicitud(idSolicitud).subscribe({
       next: (lista) => {
         this.cotizaciones.set(lista);
+        const trabajadores = this.trabajadoresCotizacion();
+        const seleccionado = this.visitaForm.controls.idPerfil.value;
+        const sigueDisponible = trabajadores.some((t) => t.idPerfil === seleccionado);
+        if (!sigueDisponible) {
+          this.visitaForm.controls.idPerfil.setValue(trabajadores[0]?.idPerfil ?? '');
+        }
         this.cargandoCotizaciones.set(false);
         this.cargarIncrementos(idSolicitud);
       },
@@ -537,12 +562,17 @@ export class ClientRequestsComponent implements OnInit {
     const detalle = this.detalleAbierto();
     if (!detalle || this.visitaForm.invalid || this.guardandoVisita()) { this.visitaForm.markAllAsTouched(); return; }
     const raw = this.visitaForm.getRawValue();
+    const trabajadores = this.trabajadoresCotizacion();
+    if (trabajadores.length > 0 && !raw.idPerfil) {
+      this.errorVisitas.set('Selecciona un trabajador de las cotizaciones recibidas para solicitar la visita.');
+      return;
+    }
     this.guardandoVisita.set(true);
     this.errorVisitas.set('');
-    this.visitsService.crear({ idSolicitud: detalle.idSolicitud, fechaPropuesta: raw.fechaPropuesta, horaPropuesta: raw.horaPropuesta, resultado: raw.resultado.trim() || undefined }).subscribe({
+    this.visitsService.crear({ idSolicitud: detalle.idSolicitud, idPerfil: raw.idPerfil || undefined, fechaPropuesta: raw.fechaPropuesta, horaPropuesta: raw.horaPropuesta, resultado: raw.resultado.trim() || undefined }).subscribe({
       next: () => {
         this.guardandoVisita.set(false);
-        this.visitaForm.reset({ fechaPropuesta: '', horaPropuesta: '', resultado: '' });
+        this.visitaForm.reset({ idPerfil: trabajadores[0]?.idPerfil ?? '', fechaPropuesta: '', horaPropuesta: '', resultado: '' });
         this.mensajeExito.set('Visita previa solicitada correctamente.');
         this.cargarVisitas(detalle.idSolicitud);
         this.notificationsService.refrescarContador();

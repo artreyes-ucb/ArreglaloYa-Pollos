@@ -436,6 +436,72 @@ describe('QuotationsService - Incrementos de precio (CU-03)', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('CU-02: impide que el mismo trabajador envíe dos cotizaciones pendientes', async () => {
+    perfilRepo.findOne.mockResolvedValue({
+      idPerfil: 'perfil-1',
+      estadoValidacion: 'APROBADO',
+      usuario: { idUsuario: 'usuario-trabajador' },
+    });
+    solicitudRepo.findOne.mockResolvedValue({
+      idSolicitud: 'solicitud-1',
+      estado: 'ACTIVA',
+      fechaVencimiento: null,
+      cliente: { idUsuario: 'cliente-1' },
+    });
+    cotizacionRepo.findOne.mockResolvedValue({ idCotizacion: 'cotizacion-1', estado: 'ENVIADA' });
+
+    await expect(
+      service.crearCotizacion(crearUsuario(), {
+        idSolicitud: 'solicitud-1',
+        precioManoObra: 80,
+        precioMateriales: 20,
+        alcance: 'Instalación completa del servicio',
+      }),
+    ).rejects.toThrow(/cotización pendiente/i);
+
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+  });
+
+  it('CU-02: rechazar una cotización no contrata la solicitud', async () => {
+    const cotizacionEnviada = { ...cotizacionAceptada, estado: 'ENVIADA' };
+
+    cotizacionRepo.findOne.mockResolvedValue(cotizacionEnviada);
+    cotizacionMgrRepo.findOne.mockResolvedValue({ ...cotizacionEnviada });
+    cotizacionMgrRepo.save.mockImplementation(async (entity: unknown) => entity);
+
+    const resultado = await service.responderCotizacion(
+      crearUsuario({ idUsuario: 'cliente-1', rolActivo: Rol.CLIENTE }),
+      'cotizacion-1',
+      { decision: 'RECHAZADA' },
+    );
+
+    expect(resultado.estado).toBe('RECHAZADA');
+    expect(solicitudMgrRepo.save).not.toHaveBeenCalled();
+    expect(manager.save).toHaveBeenCalledWith(
+      HistorialSolicitud,
+      expect.objectContaining({ tipoEvento: 'COTIZACION_RECHAZADA' }),
+    );
+    expect(notificacionMgrRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ tipo: 'COTIZACION' }),
+    );
+  });
+
+  it('CU-02: no permite responder dos veces la misma cotización', async () => {
+    cotizacionRepo.findOne.mockResolvedValue({
+      ...cotizacionAceptada,
+      estado: 'RECHAZADA',
+    });
+
+    await expect(
+      service.responderCotizacion(
+        crearUsuario({ idUsuario: 'cliente-1', rolActivo: Rol.CLIENTE }),
+        'cotizacion-1',
+        { decision: 'ACEPTADA' },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+  });
+
   it('un cliente ajeno no puede listar los incrementos de la solicitud', async () => {
     solicitudRepo.findOne.mockResolvedValue({
       idSolicitud: 'solicitud-1',

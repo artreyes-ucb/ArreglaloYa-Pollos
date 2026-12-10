@@ -133,6 +133,8 @@ describe('VisitsService (Fase 2)', () => {
     servicioRepo = crearRepo();
     reprogramacionMgrRepo = crearRepo();
     cotizacionMgrRepo = crearRepo();
+    // CU-15 A: por defecto el perfil seleccionado ya cotizó en la solicitud.
+    cotizacionMgrRepo.findOne.mockResolvedValue({ idCotizacion: 'cot-1', estado: 'ENVIADA' });
     genericRepo = crearRepo();
 
     manager = {
@@ -329,6 +331,50 @@ describe('VisitsService (Fase 2)', () => {
         expect.objectContaining({ estado: 'SOLICITADA', horaPropuesta: '10:00:00' }),
       );
     });
+
+    it('CU-15 A: rechaza un trabajador seleccionado que no cotizó para la solicitud', async () => {
+      solicitudRepo.findOne.mockResolvedValue(solicitud);
+      perfilRepo.findOne.mockResolvedValue(crearPerfil());
+      perfilMgrRepo.findOne.mockResolvedValue(crearPerfil());
+      cotizacionMgrRepo.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.crear(crearUsuario(), {
+          idSolicitud: 'sol-1',
+          idPerfil: 'perfil-1',
+          fechaPropuesta: '2030-01-07',
+          horaPropuesta: '10:00',
+        }),
+      ).rejects.toThrow(/cotización vigente/i);
+
+      expect(cotizacionMgrRepo.findOne).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          solicitud: { idSolicitud: 'sol-1' },
+          perfil: { idPerfil: 'perfil-1' },
+        }),
+      });
+      expect(visitaMgrRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('CU-15 A: acepta al trabajador seleccionado que sí cotizó para la solicitud', async () => {
+      solicitudRepo.findOne.mockResolvedValue(solicitud);
+      perfilRepo.findOne.mockResolvedValue(crearPerfil());
+      perfilMgrRepo.findOne.mockResolvedValue(crearPerfil());
+      configurarDisponibilidadCompleta();
+      cotizacionMgrRepo.findOne.mockResolvedValue({ idCotizacion: 'cot-1', estado: 'ACEPTADA' });
+
+      const resultado = await service.crear(crearUsuario(), {
+        idSolicitud: 'sol-1',
+        idPerfil: 'perfil-1',
+        fechaPropuesta: '2030-01-07',
+        horaPropuesta: '10:00',
+      });
+
+      expect(resultado).toMatchObject({ estado: 'SOLICITADA' });
+      expect(visitaMgrRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ perfil: expect.objectContaining({ idPerfil: 'perfil-1' }) }),
+      );
+    });
   });
 
   describe('responder', () => {
@@ -447,6 +493,78 @@ describe('VisitsService (Fase 2)', () => {
       await service.responder(crearUsuario({ idUsuario: 'worker-1', rolActivo: Rol.TRABAJADOR }), 'visita-1', { estado: 'ACEPTADA' });
 
       expect(qbVisita.setLock).toHaveBeenCalledWith('pessimistic_write');
+    });
+
+    it('CU-15 B: el trabajador asignado marca la visita como REALIZADA', async () => {
+      configurarVisitaBloqueada(crearVisita({ estado: 'ACEPTADA', perfil: crearPerfil() }), crearPerfil());
+
+      await service.responder(
+        crearUsuario({ idUsuario: 'worker-1', rolActivo: Rol.TRABAJADOR }),
+        'visita-1',
+        { estado: 'REALIZADA' },
+      );
+
+      expect(visitaMgrRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ estado: 'REALIZADA' }),
+      );
+      expect(genericRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ tipoEvento: 'VISITA_PREVIA_REALIZADA' }),
+      );
+    });
+
+    it('CU-15 B: el trabajador asignado marca la visita como NO_REALIZADA', async () => {
+      configurarVisitaBloqueada(crearVisita({ estado: 'ACEPTADA', perfil: crearPerfil() }), crearPerfil());
+
+      await service.responder(
+        crearUsuario({ idUsuario: 'worker-1', rolActivo: Rol.TRABAJADOR }),
+        'visita-1',
+        { estado: 'NO_REALIZADA' },
+      );
+
+      expect(visitaMgrRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ estado: 'NO_REALIZADA' }),
+      );
+    });
+
+    it('CU-15 B: un cliente no puede marcar la visita como realizada', async () => {
+      configurarVisitaBloqueada(crearVisita({ estado: 'ACEPTADA', perfil: crearPerfil() }), null);
+
+      await expect(
+        service.responder(crearUsuario({ idUsuario: 'cliente-1' }), 'visita-1', {
+          estado: 'REALIZADA',
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(visitaMgrRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('CU-15 B: un trabajador distinto al asignado no puede marcar la visita como realizada', async () => {
+      const otroPerfil = crearPerfil({
+        idPerfil: 'perfil-2',
+        usuario: { idUsuario: 'worker-2', nombres: 'Otro', apellidos: 'Trabajador' },
+      });
+      configurarVisitaBloqueada(crearVisita({ estado: 'ACEPTADA', perfil: crearPerfil() }), otroPerfil);
+
+      await expect(
+        service.responder(
+          crearUsuario({ idUsuario: 'worker-2', rolActivo: Rol.TRABAJADOR }),
+          'visita-1',
+          { estado: 'REALIZADA' },
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(visitaMgrRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('CU-15 B: no permite finalizar una visita que aún está SOLICITADA', async () => {
+      configurarVisitaBloqueada(crearVisita({ estado: 'SOLICITADA', perfil: crearPerfil() }), crearPerfil());
+
+      await expect(
+        service.responder(
+          crearUsuario({ idUsuario: 'worker-1', rolActivo: Rol.TRABAJADOR }),
+          'visita-1',
+          { estado: 'REALIZADA' },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(visitaMgrRepo.save).not.toHaveBeenCalled();
     });
   });
 
