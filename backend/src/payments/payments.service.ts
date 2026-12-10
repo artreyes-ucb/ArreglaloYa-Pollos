@@ -73,7 +73,6 @@ export class PaymentsService {
       .leftJoinAndSelect('solicitud.zona', 'zona')
       .leftJoinAndSelect('sp.perfil', 'perfil')
       .leftJoinAndSelect('perfil.usuario', 'trabajador')
-      .leftJoinAndSelect('sp.cotizacion', 'cotizacion')
       .orderBy('sp.fechaCreacion', 'DESC');
 
     if (usuario.rolActivo === Rol.CLIENTE) {
