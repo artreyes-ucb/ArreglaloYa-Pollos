@@ -6,6 +6,8 @@ import {
   FiltrosNotificacionesQuery,
   NotificacionItem,
   NotificacionesResponse,
+  PreferenciasNotificacion,
+  UpdatePreferenciasPayload,
 } from '../models/requests.models';
 
 @Injectable({ providedIn: 'root' })
@@ -47,12 +49,14 @@ export class NotificationsService {
   }
 
   refrescarContador(): void {
-    this.http.get<{ totalNoLeidas: number }>(`${this.baseUrl}/unread-count`).subscribe({
-      next: (res) => this.totalNoLeidas.set(res.totalNoLeidas),
-      error: () => {
-        // Silencioso si no hay sesión activa o expiró el token
-      },
-    });
+    this.http
+      .get<{ totalNoLeidas: number }>(`${this.baseUrl}/unread-count`)
+      .subscribe({
+        next: (res) => this.totalNoLeidas.set(res.totalNoLeidas),
+        error: () => {
+          // Silencioso si no hay sesión activa o expiró el token
+        },
+      });
   }
 
   marcarComoLeida(idNotificacion: string): Observable<NotificacionItem> {
@@ -75,14 +79,35 @@ export class NotificationsService {
       );
   }
 
-  marcarTodasComoLeidas(): Observable<{ actualizadas: number; mensaje: string }> {
+  marcarTodasComoLeidas(): Observable<{
+    actualizadas: number;
+    mensaje: string;
+  }> {
     return this.http
-      .patch<{ actualizadas: number; mensaje: string }>(`${this.baseUrl}/read-all`, {})
+      .patch<{ actualizadas: number; mensaje: string }>(
+        `${this.baseUrl}/read-all`,
+        {},
+      )
       .pipe(
         tap(() => {
           this.totalNoLeidas.set(0);
         }),
       );
+  }
+
+  obtenerPreferencias(): Observable<PreferenciasNotificacion> {
+    return this.http.get<PreferenciasNotificacion>(
+      `${this.baseUrl}/preferences`,
+    );
+  }
+
+  actualizarPreferencias(
+    payload: UpdatePreferenciasPayload,
+  ): Observable<PreferenciasNotificacion> {
+    return this.http.patch<PreferenciasNotificacion>(
+      `${this.baseUrl}/preferences`,
+      payload,
+    );
   }
 
   limpiarContador(): void {

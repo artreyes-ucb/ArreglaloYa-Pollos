@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   Param,
@@ -18,6 +19,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Usuario } from '../entities/usuario.entity';
 import { ListNotificacionesDto } from './dto/list-notificaciones.dto';
+import { UpdatePreferenciasDto } from './dto/update-preferencias.dto';
 import { NotificationsService } from './notifications.service';
 
 @ApiTags('Notificaciones')
@@ -29,9 +31,10 @@ export class NotificationsController {
 
   @Get()
   @ApiOperation({
-    summary: 'Listar notificaciones internas del usuario autenticado (HU-F21 y CU-25)',
+    summary:
+      'Listar notificaciones internas del usuario autenticado (HU-F21 y CU-25)',
     description:
-      'Devuelve el historial de avisos vinculados a solicitudes, cotizaciones, visitas, servicios, pagos y reclamos con filtros opcionales.',
+      'Devuelve el historial de avisos vinculados a solicitudes, cotizaciones, visitas, servicios, pagos y reclamos con filtros opcionales por tipo, texto y estado de lectura.',
   })
   @ApiResponse({
     status: 200,
@@ -44,6 +47,37 @@ export class NotificationsController {
     return this.notificationsService.listarMisNotificaciones(
       usuario.idUsuario,
       query,
+    );
+  }
+
+  @Get('preferences')
+  @ApiOperation({
+    summary: 'Obtener configuración de preferencias de notificaciones del usuario',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Preferencias actuales del usuario',
+  })
+  obtenerPreferencias(@CurrentUser() usuario: Usuario) {
+    return this.notificationsService.obtenerPreferencias(usuario.idUsuario);
+  }
+
+  @Patch('preferences')
+  @ApiOperation({
+    summary:
+      'Actualizar configuración de preferencias de notificaciones del usuario',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Preferencias actualizadas exitosamente',
+  })
+  actualizarPreferencias(
+    @CurrentUser() usuario: Usuario,
+    @Body() dto: UpdatePreferenciasDto,
+  ) {
+    return this.notificationsService.actualizarPreferencias(
+      usuario.idUsuario,
+      dto,
     );
   }
 

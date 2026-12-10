@@ -4,6 +4,7 @@ import { RolAlternable } from '../../core/models/auth.models';
 import {
   FiltrosNotificacionesQuery,
   NotificacionItem,
+  PreferenciasNotificacion,
 } from '../../core/models/requests.models';
 import { AuthService } from '../../core/services/auth.service';
 import { NotificationsService } from '../../core/services/notifications.service';
@@ -26,6 +27,7 @@ export class NotificationsComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
 
+  // Lista y estado general
   protected readonly notificaciones = signal<NotificacionItem[]>([]);
   protected readonly totalGeneral = signal(0);
   protected readonly filtroLectura = signal<'todas' | 'no_leidas' | 'leidas'>('todas');
@@ -46,6 +48,20 @@ export class NotificationsComponent implements OnInit, OnDestroy {
   });
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // Preferencias de notificaciones
+  protected readonly modalPreferenciasAbierto = signal(false);
+  protected readonly cargandoPreferencias = signal(false);
+  protected readonly guardandoPreferencias = signal(false);
+  protected readonly errorPreferencias = signal('');
+  protected readonly exitoPreferencias = signal('');
+
+  protected readonly prefSolicitudes = signal(true);
+  protected readonly prefCotizaciones = signal(true);
+  protected readonly prefServicios = signal(true);
+  protected readonly prefPagos = signal(true);
+  protected readonly prefReclamos = signal(true);
+  protected readonly prefSistema = signal(true);
 
   ngOnInit(): void {
     this.cargar();
@@ -200,6 +216,105 @@ export class NotificationsComponent implements OnInit, OnDestroy {
     });
   }
 
+  // Modal de preferencias
+  protected abrirModalPreferencias(): void {
+    this.modalPreferenciasAbierto.set(true);
+    this.cargandoPreferencias.set(true);
+    this.errorPreferencias.set('');
+    this.exitoPreferencias.set('');
+
+    this.notificationsService.obtenerPreferencias().subscribe({
+      next: (pref: PreferenciasNotificacion) => {
+        this.prefSolicitudes.set(pref.notifSolicitudes);
+        this.prefCotizaciones.set(pref.notifCotizaciones);
+        this.prefServicios.set(pref.notifServicios);
+        this.prefPagos.set(pref.notifPagos);
+        this.prefReclamos.set(pref.notifReclamos);
+        this.prefSistema.set(pref.notifSistema);
+        this.cargandoPreferencias.set(false);
+      },
+      error: (err: unknown) => {
+        this.cargandoPreferencias.set(false);
+        this.errorPreferencias.set(
+          mensajeDeError(
+            err,
+            'No se pudieron cargar tus preferencias de notificación.',
+          ),
+        );
+      },
+    });
+  }
+
+  protected cerrarModalPreferencias(): void {
+    this.modalPreferenciasAbierto.set(false);
+    this.errorPreferencias.set('');
+    this.exitoPreferencias.set('');
+  }
+
+  protected guardarPreferencias(): void {
+    this.guardandoPreferencias.set(true);
+    this.errorPreferencias.set('');
+    this.exitoPreferencias.set('');
+
+    this.notificationsService
+      .actualizarPreferencias({
+        notifSolicitudes: this.prefSolicitudes(),
+        notifCotizaciones: this.prefCotizaciones(),
+        notifServicios: this.prefServicios(),
+        notifPagos: this.prefPagos(),
+        notifReclamos: this.prefReclamos(),
+        notifSistema: this.prefSistema(),
+      })
+      .subscribe({
+        next: () => {
+          this.guardandoPreferencias.set(false);
+          this.exitoPreferencias.set('Preferencias guardadas exitosamente.');
+          setTimeout(() => {
+            if (this.modalPreferenciasAbierto()) {
+              this.cerrarModalPreferencias();
+            }
+          }, 1200);
+        },
+        error: (err: unknown) => {
+          this.guardandoPreferencias.set(false);
+          this.errorPreferencias.set(
+            mensajeDeError(err, 'No se pudieron guardar tus preferencias.'),
+          );
+        },
+      });
+  }
+
+  protected togglePref(
+    categoria:
+      | 'solicitudes'
+      | 'cotizaciones'
+      | 'servicios'
+      | 'pagos'
+      | 'reclamos'
+      | 'sistema',
+  ): void {
+    switch (categoria) {
+      case 'solicitudes':
+        this.prefSolicitudes.update((v) => !v);
+        break;
+      case 'cotizaciones':
+        this.prefCotizaciones.update((v) => !v);
+        break;
+      case 'servicios':
+        this.prefServicios.update((v) => !v);
+        break;
+      case 'pagos':
+        this.prefPagos.update((v) => !v);
+        break;
+      case 'reclamos':
+        this.prefReclamos.update((v) => !v);
+        break;
+      case 'sistema':
+        this.prefSistema.update((v) => !v);
+        break;
+    }
+  }
+
   protected puedeNavegar(item: NotificacionItem): boolean {
     return this.destinoParaNotificacion(item) !== null;
   }
@@ -275,7 +390,9 @@ export class NotificationsComponent implements OnInit, OnDestroy {
       VISITA_PREVIA: 'Visita previa',
       REPROGRAMACION_VISITA: 'Reprogramación de visita',
       PROGRAMACION: 'Servicio programado',
+      ANTICIPO_25: 'Anticipo (25%)',
       ANTICIPO_REGISTRADO: 'Anticipo (25%)',
+      PAGO_FINAL: 'Pago final',
       PAGO_FINAL_REGISTRADO: 'Pago final',
       SERVICIO_TERMINADO_TRABAJADOR: 'Trabajo finalizado',
       SERVICIO_COMPLETADO: 'Servicio completado',
@@ -303,18 +420,23 @@ export class NotificationsComponent implements OnInit, OnDestroy {
       case 'NUEVA_SOLICITUD_COMPATIBLE':
       case 'PROGRAMACION':
       case 'SERVICIO_COMPLETADO':
-      case 'PAGO_FINAL_REGISTRADO':
       case 'NUEVA_EVALUACION':
       case 'PERFIL_TRABAJADOR_APROBADO':
         return 'chip chip--trabajador';
+      case 'ANTICIPO_25':
+      case 'ANTICIPO_REGISTRADO':
+      case 'PAGO_FINAL':
+      case 'PAGO_FINAL_REGISTRADO':
+      case 'REEMBOLSO_RESUELTO':
+        return 'chip chip--pagos';
       case 'SOLICITUD_PRIORIDAD_REDUCIDA':
       case 'SERVICIO_TERMINADO_TRABAJADOR':
       case 'INCREMENTO_COTIZACION':
       case 'INCREMENTO_PRECIO':
+      case 'AMONESTACION':
         return 'chip chip--superadmin';
       case 'VISITA_PREVIA':
       case 'REPROGRAMACION_VISITA':
-      case 'ANTICIPO_REGISTRADO':
       case 'RECLAMO_RESUELTO':
       case 'VALIDACION_PERFIL':
         return 'chip chip--admin';
@@ -324,8 +446,6 @@ export class NotificationsComponent implements OnInit, OnDestroy {
       case 'RECLAMO_RECIBIDO':
       case 'PERFIL_TRABAJADOR_RECHAZADO':
         return 'badge badge--inactivo';
-      case 'AMONESTACION':
-        return 'chip chip--superadmin';
       default:
         return 'chip chip--cliente';
     }
@@ -395,7 +515,10 @@ export class NotificationsComponent implements OnInit, OnDestroy {
       item.tipo === 'COTIZACION' ||
       item.tipo.includes('INCREMENTO')
     ) {
-      if (item.tipo.includes('INCREMENTO') || entidad === 'incrementos_cotizacion') {
+      if (
+        item.tipo.includes('INCREMENTO') ||
+        entidad === 'incrementos_cotizacion'
+      ) {
         return {
           ruta: '/payments',
           rolRequerido: null,
@@ -459,10 +582,7 @@ export class NotificationsComponent implements OnInit, OnDestroy {
           };
     }
 
-    if (
-      entidad === 'servicio_programado' ||
-      item.tipo === 'PROGRAMACION'
-    ) {
+    if (entidad === 'servicio_programado' || item.tipo === 'PROGRAMACION') {
       return rolActivo === 'TRABAJADOR'
         ? {
             ruta: '/worker-agenda',
@@ -482,7 +602,9 @@ export class NotificationsComponent implements OnInit, OnDestroy {
       entidad === 'reembolsos' ||
       entidad === 'evaluaciones' ||
       entidad === 'reclamos' ||
+      item.tipo === 'ANTICIPO_25' ||
       item.tipo === 'ANTICIPO_REGISTRADO' ||
+      item.tipo === 'PAGO_FINAL' ||
       item.tipo === 'PAGO_FINAL_REGISTRADO' ||
       item.tipo === 'SERVICIO_TERMINADO_TRABAJADOR' ||
       item.tipo === 'SERVICIO_COMPLETADO' ||
@@ -495,7 +617,9 @@ export class NotificationsComponent implements OnInit, OnDestroy {
       let rolRequerido: RolAlternable | null = null;
       if (
         [
+          'ANTICIPO_25',
           'ANTICIPO_REGISTRADO',
+          'PAGO_FINAL',
           'PAGO_FINAL_REGISTRADO',
           'SERVICIO_COMPLETADO',
           'NUEVA_EVALUACION',

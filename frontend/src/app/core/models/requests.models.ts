@@ -145,6 +145,26 @@ export interface NotificacionesResponse {
   total?: number;
 }
 
+export interface PreferenciasNotificacion {
+  idPreferencia: string;
+  notifSolicitudes: boolean;
+  notifCotizaciones: boolean;
+  notifServicios: boolean;
+  notifPagos: boolean;
+  notifReclamos: boolean;
+  notifSistema: boolean;
+  fechaActualizacion: string;
+}
+
+export interface UpdatePreferenciasPayload {
+  notifSolicitudes?: boolean;
+  notifCotizaciones?: boolean;
+  notifServicios?: boolean;
+  notifPagos?: boolean;
+  notifReclamos?: boolean;
+  notifSistema?: boolean;
+}
+
 export interface FiltrosNotificacionesQuery {
   soloNoLeidas?: boolean;
   leida?: boolean;
