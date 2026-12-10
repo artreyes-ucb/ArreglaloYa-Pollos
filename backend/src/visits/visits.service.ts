@@ -418,7 +418,7 @@ export class VisitsService {
       fechaActualizacion: v.fechaActualizacion,
       solicitante: v.usuarioSolicitante ? { idUsuario: v.usuarioSolicitante.idUsuario, nombres: v.usuarioSolicitante.nombres, apellidos: v.usuarioSolicitante.apellidos } : null,
       respondedor: v.usuarioRespuesta ? { idUsuario: v.usuarioRespuesta.idUsuario, nombres: v.usuarioRespuesta.nombres, apellidos: v.usuarioRespuesta.apellidos } : null,
-      trabajador: v.perfil?.usuario ? { idPerfil: v.perfil.idPerfil, nombres: v.perfil.usuario.nombres, apellidos: v.perfil.usuario.apellidos } : null,
+      trabajador: v.perfil?.usuario ? { idPerfil: v.perfil.idPerfil, idUsuario: v.perfil.usuario.idUsuario, nombres: v.perfil.usuario.nombres, apellidos: v.perfil.usuario.apellidos } : null,
       reprogramaciones: reprogramaciones.map((r) => this.serializarReprogramacion(r)),
     };
   }

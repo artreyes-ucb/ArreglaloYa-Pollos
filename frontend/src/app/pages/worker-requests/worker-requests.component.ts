@@ -292,10 +292,10 @@ export class WorkerRequestsComponent implements OnInit {
   protected puedeSolicitarReprogramacion(visita: VisitaPreviaItem): boolean {
     return ['SOLICITADA', 'ACEPTADA'].includes(visita.estado) && !this.reprogramacionPendiente(visita);
   }
-  // CU-15 B: la lista del trabajador solo incluye visitas de su propio
-  // perfil, por lo que una visita ACEPTADA con trabajador es la suya.
+  // CU-15 B: solo el trabajador asignado puede cerrar una visita ACEPTADA.
   protected puedeFinalizarVisita(visita: VisitaPreviaItem): boolean {
-    return visita.estado === 'ACEPTADA' && !!visita.trabajador;
+    const usuarioId = this.usuarioId();
+    return visita.estado === 'ACEPTADA' && !!usuarioId && visita.trabajador?.idUsuario === usuarioId;
   }
   protected esSolicitanteVisita(visita: VisitaPreviaItem): boolean {
     const usuarioId = this.usuarioId();

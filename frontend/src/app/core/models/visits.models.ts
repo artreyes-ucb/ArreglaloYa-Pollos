@@ -32,7 +32,7 @@ export interface VisitaPreviaItem {
   fechaActualizacion: string;
   solicitante: { idUsuario: string; nombres: string; apellidos: string } | null;
   respondedor: { idUsuario: string; nombres: string; apellidos: string } | null;
-  trabajador: { idPerfil: string; nombres: string; apellidos: string } | null;
+  trabajador: { idPerfil: string; idUsuario: string; nombres: string; apellidos: string } | null;
   reprogramaciones?: ReprogramacionVisitaItem[];
 }
 
