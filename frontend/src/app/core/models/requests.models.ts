@@ -197,4 +197,71 @@ export interface NotificacionItem {
 export interface NotificacionesResponse {
   notificaciones: NotificacionItem[];
   totalNoLeidas: number;
+  total?: number;
+}
+
+export interface PreferenciasNotificacion {
+  idPreferencia: string;
+  notifSolicitudes: boolean;
+  notifCotizaciones: boolean;
+  notifServicios: boolean;
+  notifPagos: boolean;
+  notifReclamos: boolean;
+  notifSistema: boolean;
+  fechaActualizacion: string;
+}
+
+export interface UpdatePreferenciasPayload {
+  notifSolicitudes?: boolean;
+  notifCotizaciones?: boolean;
+  notifServicios?: boolean;
+  notifPagos?: boolean;
+  notifReclamos?: boolean;
+  notifSistema?: boolean;
+}
+
+export interface FiltrosNotificacionesQuery {
+  soloNoLeidas?: boolean;
+  leida?: boolean;
+  tipo?: string;
+  q?: string;
+}
+
+export interface SolicitudProximaVencerItem {
+  idSolicitud: string;
+  referencia: string;
+  categoria: string;
+  zona: string;
+  clienteNombrePublico: string;
+  estado: string;
+  fechaPublicacion: string;
+  fechaVencimiento: string;
+  diasTranscurridos: number;
+  diasRestantes: number;
+  superoLimitePrioridad: boolean;
+  listaParaCaducar: boolean;
+}
+
+export interface ResumenVigenciaResponse {
+  totales: {
+    activas: number;
+    enCotizacion: number;
+    prioridadReducida: number;
+    vencidas: number;
+    pendientesPerdidaPrioridad: number;
+    pendientesCaducidad: number;
+  };
+  reglas: {
+    diasPerdidaPrioridad: number;
+    diasCaducidadMaxima: number;
+  };
+  proximasAVencer: SolicitudProximaVencerItem[];
+  fechaConsulta: string;
+}
+
+export interface EvaluacionVigenciaResponse {
+  evaluadas: number;
+  pasadasAPrioridadReducida: number;
+  pasadasAVencida: number;
+  fechaEvaluacion: string;
 }

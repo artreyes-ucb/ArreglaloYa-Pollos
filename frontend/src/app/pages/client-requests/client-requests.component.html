@@ -56,13 +56,21 @@
       [class.active]="filtroEstado() === 'ACTIVA'">
       Activas
     </button>
+    <button type="button" (click)="seleccionarFiltro('EN_COTIZACION')"
+      [class.active]="filtroEstado() === 'EN_COTIZACION'">
+      En cotización
+    </button>
     <button type="button" (click)="seleccionarFiltro('PRIORIDAD_REDUCIDA')"
       [class.active]="filtroEstado() === 'PRIORIDAD_REDUCIDA'">
       Prioridad reducida
     </button>
     <button type="button" (click)="seleccionarFiltro('PROGRAMADA')"
       [class.active]="filtroEstado() === 'PROGRAMADA'">
-      Programadas
+      Programadas / Contratadas
+    </button>
+    <button type="button" (click)="seleccionarFiltro('COMPLETADA')"
+      [class.active]="filtroEstado() === 'COMPLETADA'">
+      Completadas
     </button>
     <button type="button" (click)="seleccionarFiltro('CANCELADA')"
       [class.active]="filtroEstado() === 'CANCELADA'">
@@ -236,6 +244,10 @@
                 <option [ngValue]="cat.idCategoria">{{ cat.nombre }}</option>
               }
             </select>
+            @if (formulario.controls.idCategoria.touched &&
+                 formulario.controls.idCategoria.invalid) {
+              <small class="field-error">Selecciona una categoría válida.</small>
+            }
           </div>
 
           <div class="form-group">
@@ -246,6 +258,10 @@
                 <option [ngValue]="z.idZona">{{ z.nombre }}</option>
               }
             </select>
+            @if (formulario.controls.idZona.touched &&
+                 formulario.controls.idZona.invalid) {
+              <small class="field-error">Selecciona una zona válida.</small>
+            }
           </div>
 
           <div class="form-group">
@@ -257,11 +273,18 @@
               Por privacidad, indica solo una referencia general.
               No publiques tu dirección exacta.
             </small>
+            @if (formulario.controls.ubicacionGeneral.touched &&
+                 formulario.controls.ubicacionGeneral.invalid) {
+              <small class="field-error">
+                Indica una referencia general de entre 3 y 200 caracteres.
+              </small>
+            }
           </div>
 
           <div class="form-group">
             <label for="fecha">Fecha preferida (opcional)</label>
             <input id="fecha" type="date"
+              [min]="hoyIso"
               formControlName="fechaPreferida">
             <small>Si no eliges fecha, la atención quedará como flexible.</small>
           </div>

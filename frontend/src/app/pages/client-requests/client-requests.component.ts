@@ -141,7 +141,12 @@ export class ClientRequestsComponent implements OnInit {
   protected readonly cargandoWhatsapp = signal(false);
   protected readonly errorWhatsapp = signal('');
 
-  protected readonly hoyIso = new Date().toISOString().slice(0, 10);
+  protected readonly hoyIso = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/La_Paz',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 
   protected readonly formulario = this.fb.nonNullable.group({
     idCategoria: [0, [Validators.required, Validators.min(1)]],
@@ -197,6 +202,12 @@ export class ClientRequestsComponent implements OnInit {
 
     if (!filtro) {
       return this.solicitudes();
+    }
+
+    if (filtro === 'PROGRAMADA') {
+      return this.solicitudes().filter(
+        (s) => s.estado === 'PROGRAMADA' || s.estado === 'CONTRATADA',
+      );
     }
 
     return this.solicitudes().filter((s) => s.estado === filtro);
@@ -1007,6 +1018,20 @@ export class ClientRequestsComponent implements OnInit {
       PRIORIDAD_REDUCIDA_3_DIAS:
         'Prioridad reducida (3 días sin respuesta)',
       SOLICITUD_VENCIDA: 'Solicitud vencida (30 días)',
+      COTIZACION_ENVIADA: 'Cotización recibida',
+      COTIZACION_ACEPTADA: 'Cotización aceptada',
+      COTIZACION_RECHAZADA: 'Cotización rechazada',
+      SOLICITUD_CONTRATADA: 'Solicitud contratada',
+      SOLICITUD_PROGRAMADA: 'Servicio programado en agenda',
+      VISITA_PREVIA_SOLICITADA: 'Visita previa solicitada',
+      VISITA_PREVIA_ACEPTADA: 'Visita previa aceptada',
+      VISITA_PREVIA_RECHAZADA: 'Visita previa rechazada',
+      VISITA_PREVIA_CANCELADA: 'Visita previa cancelada',
+      VISITA_PREVIA_REALIZADA: 'Visita previa realizada',
+      VISITA_PREVIA_NO_REALIZADA: 'Visita previa no realizada',
+      INCREMENTO_COTIZACION_SOLICITADO: 'Incremento de precio solicitado',
+      INCREMENTO_COTIZACION_APROBADO: 'Incremento de precio aprobado',
+      INCREMENTO_COTIZACION_RECHAZADO: 'Incremento de precio rechazado',
     };
 
     return mapa[tipo] ?? tipo;

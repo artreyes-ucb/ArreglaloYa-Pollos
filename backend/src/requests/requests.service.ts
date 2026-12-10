@@ -18,6 +18,7 @@ import {
 import { Rol } from '../common/enums/rol.enum';
 import { construirEventoHistorial } from '../common/utils/historial-solicitud.util';
 import { CategoriaServicio } from '../entities/categoria-servicio.entity';
+import { Cotizacion } from '../entities/cotizacion.entity';
 import { FotografiaSolicitud } from '../entities/fotografia-solicitud.entity';
 import { HistorialSolicitud } from '../entities/historial-solicitud.entity';
 import { PerfilTrabajador } from '../entities/perfil-trabajador.entity';
@@ -40,6 +41,7 @@ import {
   ESTADOS_DISPONIBLES_BUSQUEDA,
   ESTADOS_MODIFICABLES_CLIENTE,
   ESTADO_SOLICITUD,
+  MAX_FOTOGRAFIAS_SOLICITUD,
 } from './requests.constants';
 
 export interface FotografiaRespuesta {
@@ -139,6 +141,38 @@ export interface WhatsappLinkRespuesta {
   canalExterno: true;
 }
 
+export interface SolicitudProximaVencerRespuesta {
+  idSolicitud: string;
+  referencia: string;
+  categoria: string;
+  zona: string;
+  clienteNombrePublico: string;
+  estado: string;
+  fechaPublicacion: Date;
+  fechaVencimiento: Date;
+  diasTranscurridos: number;
+  diasRestantes: number;
+  superoLimitePrioridad: boolean;
+  listaParaCaducar: boolean;
+}
+
+export interface ResumenVigenciaRespuesta {
+  totales: {
+    activas: number;
+    enCotizacion: number;
+    prioridadReducida: number;
+    vencidas: number;
+    pendientesPerdidaPrioridad: number;
+    pendientesCaducidad: number;
+  };
+  reglas: {
+    diasPerdidaPrioridad: number;
+    diasCaducidadMaxima: number;
+  };
+  proximasAVencer: SolicitudProximaVencerRespuesta[];
+  fechaConsulta: string;
+}
+
 @Injectable()
 export class RequestsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RequestsService.name);
@@ -159,6 +193,8 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
     private readonly programacionRepository: Repository<ServicioProgramado>,
     @InjectRepository(HistorialSolicitud)
     private readonly historialRepository: Repository<HistorialSolicitud>,
+    @InjectRepository(Cotizacion)
+    private readonly cotizacionRepository: Repository<Cotizacion>,
     private readonly auditService: AuditService,
     private readonly notificationsService: NotificationsService,
   ) {}
@@ -430,7 +466,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
 
     if (filtros.q && filtros.q.trim()) {
       qb.andWhere(
-        '(LOWER(s.descripcion) LIKE :termino OR LOWER(s.ubicacionGeneral) LIKE :termino)',
+        '(LOWER(s.descripcion) LIKE :termino OR LOWER(s.ubicacionGeneral) LIKE :termino OR LOWER(categoria.nombre) LIKE :termino OR LOWER(zona.nombre) LIKE :termino)',
         { termino: `%${filtros.q.trim().toLowerCase()}%` },
       );
     }
@@ -828,15 +864,23 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       await historialRepo.save(evento);
     });
 
+    const referencia = this.construirReferencia(idSolicitud);
+    const cotizantesNotificados = await this.notificarCotizantesPendientes(
+      idSolicitud,
+      usuario.idUsuario,
+      'SOLICITUD_MODIFICADA',
+      `Solicitud #${referencia} modificada por el cliente`,
+      `El cliente actualizó la solicitud #${referencia} (${camposModificados.join(', ')}). Revisa los cambios para verificar si tu cotización enviada sigue vigente.`,
+    );
+
     await this.auditService.registrarEvento(
       usuario.idUsuario,
       'MODIFICAR_SOLICITUD',
       'solicitudes_servicio',
       idSolicitud,
-      { camposModificados },
+      { camposModificados, cotizantesNotificados },
     );
 
-    const referencia = this.construirReferencia(idSolicitud);
     await this.notificationsService.crearNotificacion({
       idUsuario: usuario.idUsuario,
       tipo: 'SOLICITUD_MODIFICADA',
@@ -928,6 +972,14 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       idEntidadRelacionada: idSolicitud,
     });
 
+    await this.notificarCotizantesPendientes(
+      idSolicitud,
+      usuario.idUsuario,
+      'SOLICITUD_CANCELADA',
+      `Solicitud #${referencia} cancelada`,
+      `El cliente canceló la solicitud #${referencia} (${solicitud.categoria?.nombre ?? 'servicio'}). Motivo: ${motivo}.`,
+    );
+
     const detalle = await this.obtenerDetalle(usuario, idSolicitud);
     return {
       mensaje: 'Solicitud cancelada correctamente',
@@ -936,11 +988,124 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * RF-09 / RN-05: Resumen administrativo de vigencia y solicitudes próximas a vencer.
+   */
+  async obtenerResumenVigencia(): Promise<ResumenVigenciaRespuesta> {
+    const ahora = new Date();
+    const ahoraMs = ahora.getTime();
+    const limite3DiasMs = DIAS_PERDIDA_PRIORIDAD * 24 * 60 * 60 * 1000;
+    const limite30DiasMs = DIAS_CADUCIDAD_MAXIMA * 24 * 60 * 60 * 1000;
+
+    const [solicitudesAbiertas, vencidas] = await Promise.all([
+      this.solicitudRepository.find({
+        where: {
+          estado: In([
+            ESTADO_SOLICITUD.ACTIVA,
+            ESTADO_SOLICITUD.EN_COTIZACION,
+            ESTADO_SOLICITUD.PRIORIDAD_REDUCIDA,
+          ]),
+        },
+        relations: { cliente: true, categoria: true, zona: true },
+        order: { fechaPublicacion: 'ASC' },
+      }),
+      this.solicitudRepository.count({
+        where: { estado: ESTADO_SOLICITUD.VENCIDA },
+      }),
+    ]);
+
+    let activas = 0;
+    let enCotizacion = 0;
+    let prioridadReducida = 0;
+    let pendientesPerdidaPrioridad = 0;
+    let pendientesCaducidad = 0;
+
+    const candidatas = solicitudesAbiertas.map((solicitud) => {
+      const fechaPub = new Date(solicitud.fechaPublicacion);
+      const fechaVenc = solicitud.fechaVencimiento
+        ? new Date(solicitud.fechaVencimiento)
+        : new Date(fechaPub.getTime() + limite30DiasMs);
+      const msTranscurridos = ahoraMs - fechaPub.getTime();
+      const listaParaCaducar = ahoraMs >= fechaVenc.getTime();
+      const superoLimitePrioridad =
+        solicitud.estado === ESTADO_SOLICITUD.ACTIVA &&
+        !listaParaCaducar &&
+        msTranscurridos >= limite3DiasMs;
+
+      if (solicitud.estado === ESTADO_SOLICITUD.ACTIVA) {
+        activas += 1;
+      } else if (solicitud.estado === ESTADO_SOLICITUD.EN_COTIZACION) {
+        enCotizacion += 1;
+      } else if (solicitud.estado === ESTADO_SOLICITUD.PRIORIDAD_REDUCIDA) {
+        prioridadReducida += 1;
+      }
+
+      if (superoLimitePrioridad) {
+        pendientesPerdidaPrioridad += 1;
+      }
+      if (listaParaCaducar) {
+        pendientesCaducidad += 1;
+      }
+
+      const diasTranscurridos = Math.max(
+        0,
+        Math.floor(msTranscurridos / (24 * 60 * 60 * 1000)),
+      );
+      const diasRestantes = Math.max(
+        0,
+        Math.ceil((fechaVenc.getTime() - ahoraMs) / (24 * 60 * 60 * 1000)),
+      );
+
+      return {
+        idSolicitud: solicitud.idSolicitud,
+        referencia: this.construirReferencia(solicitud.idSolicitud),
+        categoria: solicitud.categoria?.nombre ?? 'Servicio',
+        zona: solicitud.zona?.nombre ?? 'Sin zona',
+        clienteNombrePublico: solicitud.cliente
+          ? this.formatearNombrePublico(solicitud.cliente)
+          : 'Cliente',
+        estado: solicitud.estado,
+        fechaPublicacion: solicitud.fechaPublicacion,
+        fechaVencimiento: fechaVenc,
+        diasTranscurridos,
+        diasRestantes,
+        superoLimitePrioridad,
+        listaParaCaducar,
+      };
+    });
+
+    candidatas.sort(
+      (a, b) =>
+        new Date(a.fechaVencimiento).getTime() -
+        new Date(b.fechaVencimiento).getTime(),
+    );
+
+    return {
+      totales: {
+        activas,
+        enCotizacion,
+        prioridadReducida,
+        vencidas,
+        pendientesPerdidaPrioridad,
+        pendientesCaducidad,
+      },
+      reglas: {
+        diasPerdidaPrioridad: DIAS_PERDIDA_PRIORIDAD,
+        diasCaducidadMaxima: DIAS_CADUCIDAD_MAXIMA,
+      },
+      proximasAVencer: candidatas.slice(0, 10),
+      fechaConsulta: ahora.toISOString(),
+    };
+  }
+
+  /**
    * RF-09 / RN-05: Control automático de vigencia y prioridad de solicitudes:
    * - Tras 3 días sin respuesta -> estado PRIORIDAD_REDUCIDA + aviso al cliente.
    * - Tras 30 días (fecha_vencimiento cumplida) -> estado VENCIDA + exclusión del buscador + aviso al cliente.
    */
-  async evaluarVigenciaSolicitudes(forzar = false): Promise<{
+  async evaluarVigenciaSolicitudes(
+    forzar = false,
+    idUsuarioActor: string | null = null,
+  ): Promise<{
     evaluadas: number;
     pasadasAPrioridadReducida: number;
     pasadasAVencida: number;
@@ -984,6 +1149,12 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
     let pasadasAPrioridadReducida = 0;
     let pasadasAVencida = 0;
 
+    const actorVigencia = idUsuarioActor
+      ? await this.dataSource
+          .getRepository(Usuario)
+          .findOne({ where: { idUsuario: idUsuarioActor } })
+      : null;
+
     for (const solicitud of solicitudesAbiertas) {
       const fechaPub = new Date(solicitud.fechaPublicacion);
       const fechaVenc = solicitud.fechaVencimiento
@@ -1006,8 +1177,8 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
             manager.getRepository(HistorialSolicitud).create(
               construirEventoHistorial({
                 idSolicitud: solicitud.idSolicitud,
-                actor: null,
-                automatico: true,
+                actor: actorVigencia,
+                automatico: !actorVigencia,
                 tipoEvento: TIPO_EVENTO_HISTORIAL.SOLICITUD_VENCIDA,
                 estadoAnterior,
                 estadoNuevo: ESTADO_SOLICITUD.VENCIDA,
@@ -1021,7 +1192,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
         });
 
         await this.auditService.registrarEvento(
-          null,
+          idUsuarioActor,
           'SOLICITUD_VENCIDA_30_DIAS',
           'solicitudes_servicio',
           solicitud.idSolicitud,
@@ -1054,8 +1225,8 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
             manager.getRepository(HistorialSolicitud).create(
               construirEventoHistorial({
                 idSolicitud: solicitud.idSolicitud,
-                actor: null,
-                automatico: true,
+                actor: actorVigencia,
+                automatico: !actorVigencia,
                 tipoEvento: TIPO_EVENTO_HISTORIAL.PRIORIDAD_REDUCIDA_3_DIAS,
                 estadoAnterior: ESTADO_SOLICITUD.ACTIVA,
                 estadoNuevo: ESTADO_SOLICITUD.PRIORIDAD_REDUCIDA,
@@ -1069,7 +1240,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
         });
 
         await this.auditService.registrarEvento(
-          null,
+          idUsuarioActor,
           'SOLICITUD_PRIORIDAD_REDUCIDA',
           'solicitudes_servicio',
           solicitud.idSolicitud,
@@ -1393,6 +1564,50 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
     await this.evaluarVigenciaSolicitudes(false);
   }
 
+  private async notificarCotizantesPendientes(
+    idSolicitud: string,
+    idClienteExcluir: string,
+    tipo: string,
+    titulo: string,
+    mensaje: string,
+  ): Promise<number> {
+    const cotizacionesPendientes = await this.cotizacionRepository.find({
+      where: {
+        solicitud: { idSolicitud },
+        estado: 'ENVIADA',
+      },
+      relations: { perfil: { usuario: true } },
+    });
+
+    const idsTrabajadores = Array.from(
+      new Set(
+        cotizacionesPendientes
+          .map((c) => c.perfil?.usuario?.idUsuario)
+          .filter(
+            (id): id is string =>
+              typeof id === 'string' && id !== idClienteExcluir,
+          ),
+      ),
+    );
+
+    if (idsTrabajadores.length === 0) {
+      return 0;
+    }
+
+    await this.notificationsService.crearNotificacionesMasivas(
+      idsTrabajadores.map((idUsuario) => ({
+        idUsuario,
+        tipo,
+        titulo,
+        mensaje,
+        entidadRelacionada: 'solicitudes_servicio',
+        idEntidadRelacionada: idSolicitud,
+      })),
+    );
+
+    return idsTrabajadores.length;
+  }
+
   private async notificarTrabajadoresCompatibles(
     idCliente: string,
     idSolicitud: string,
@@ -1545,8 +1760,12 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('La fecha preferida no es una fecha válida');
     }
 
-    const hoy = new Date();
-    const hoyStr = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+    const hoyStr = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/La_Paz',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
     if (fechaPreferida < hoyStr) {
       throw new BadRequestException(
         'La fecha preferida no puede ser anterior a hoy',
@@ -1557,6 +1776,12 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
   private validarFotografias(fotografias?: FotografiaSolicitudDto[]): void {
     if (!fotografias) {
       return;
+    }
+
+    if (fotografias.length > MAX_FOTOGRAFIAS_SOLICITUD) {
+      throw new BadRequestException(
+        `Puedes adjuntar como máximo ${MAX_FOTOGRAFIAS_SOLICITUD} fotografías por solicitud`,
+      );
     }
 
     for (const foto of fotografias) {

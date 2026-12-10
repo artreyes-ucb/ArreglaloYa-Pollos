@@ -7,6 +7,8 @@ import {
   CreateSolicitudPayload,
   HistoryPaginatedResponse,
   HistoryQueryParams,
+  EvaluacionVigenciaResponse,
+  ResumenVigenciaResponse,
   SearchSolicitudesParams,
   SearchSolicitudesResponse,
   SolicitudServicioDetalle,
@@ -139,5 +141,13 @@ export class RequestsService {
       return rutaImagen;
     }
     return `${this.apiOrigin}${rutaImagen.startsWith('/') ? '' : '/'}${rutaImagen}`;
+  }
+
+  obtenerResumenVigencia(): Observable<ResumenVigenciaResponse> {
+    return this.http.get<ResumenVigenciaResponse>(`${this.baseUrl}/vigencia/resumen`);
+  }
+
+  evaluarVigencia(): Observable<EvaluacionVigenciaResponse> {
+    return this.http.post<EvaluacionVigenciaResponse>(`${this.baseUrl}/vigencia/evaluar`, {});
   }
 }

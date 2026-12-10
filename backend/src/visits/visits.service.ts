@@ -1,14 +1,12 @@
 ﻿import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
   TIPO_EVENTO_HISTORIAL,
   TipoEventoHistorial,
 } from '../common/constants/historial-eventos';
 import { Rol } from '../common/enums/rol.enum';
 import { construirEventoHistorial } from '../common/utils/historial-solicitud.util';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
-import { Rol } from '../common/enums/rol.enum';
 import { Cotizacion } from '../entities/cotizacion.entity';
 import { DisponibilidadTrabajador } from '../entities/disponibilidad-trabajador.entity';
 import { HistorialSolicitud } from '../entities/historial-solicitud.entity';
@@ -160,18 +158,11 @@ export class VisitsService {
               idVisita: nueva.idVisita,
               fechaPropuesta: fecha,
               horaPropuesta: hora,
+              horaFinPropuesta: horaFin,
               idPerfil: perfil?.idPerfil ?? null,
             },
           }),
         ),
-        manager.getRepository(HistorialSolicitud).create({
-          solicitud: { idSolicitud: solicitud.idSolicitud },
-          usuarioActor: { idUsuario: usuario.idUsuario },
-          tipoEvento: 'VISITA_PREVIA_SOLICITADA',
-          estadoAnterior: solicitud.estado,
-          estadoNuevo: solicitud.estado,
-          detalle: { idVisita: nueva.idVisita, fechaPropuesta: fecha, horaPropuesta: hora, horaFinPropuesta: horaFin, idPerfil: perfil?.idPerfil ?? null },
-        }),
       );
 
       await manager.getRepository(RegistroAuditoria).save(
