@@ -9,6 +9,7 @@ import {
   PagoItem,
   ReclamoItem,
   ReembolsoItem,
+  ReputacionTrabajador,
   ServicioEconomicoItem,
 } from '../models/payments.models';
 
@@ -138,5 +139,26 @@ export class PaymentsService {
       `${this.baseUrl}/reclamos/${idReclamo}/resolve`,
       payload,
     );
+  }
+
+  obtenerReputacionTrabajador(idTrabajador: string): Observable<ReputacionTrabajador> {
+    return this.http.get<ReputacionTrabajador>(
+      `${this.baseUrl}/workers/${idTrabajador}/reputation`,
+    );
+  }
+
+  listarReclamos(): Observable<ReclamoItem[]> {
+    return this.http.get<ReclamoItem[]>(`${this.baseUrl}/reclamos`);
+  }
+
+  listarReembolsosAdmin(): Observable<ReembolsoItem[]> {
+    return this.http.get<ReembolsoItem[]>(`${this.baseUrl}/reembolsos`);
+  }
+
+  resolverDiscrepanciaPago(
+    idPago: string,
+    payload: { montoReportado: number; referencia?: string },
+  ): Observable<PagoItem> {
+    return this.http.patch<PagoItem>(`${this.baseUrl}/${idPago}/resolve-discrepancy`, payload);
   }
 }

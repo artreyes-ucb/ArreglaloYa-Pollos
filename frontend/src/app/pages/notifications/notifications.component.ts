@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { NotificacionItem } from '../../core/models/requests.models';
@@ -8,7 +7,7 @@ import { mensajeDeError } from '../../core/utils/http-error.util';
 
 @Component({
   selector: 'app-notifications',
-  imports: [DatePipe],
+  imports: [],
   templateUrl: './notifications.component.html',
   styleUrl: './notifications.component.css',
 })
@@ -23,6 +22,10 @@ export class NotificationsComponent implements OnInit {
   protected readonly procesando = signal(false);
   protected readonly error = signal('');
   protected readonly mensaje = signal('');
+  private readonly formateadorFecha = new Intl.DateTimeFormat('es-BO', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', timeZone: 'America/La_Paz',
+  });
 
   ngOnInit(): void {
     this.cargar();
@@ -97,13 +100,44 @@ export class NotificationsComponent implements OnInit {
       this.marcarLeida(item);
     }
 
-    if (item.entidadRelacionada === 'solicitudes_servicio') {
-      const rolActivo = this.auth.usuario()?.rolActivo;
-      if (rolActivo === 'TRABAJADOR') {
-        void this.router.navigate(['/worker-requests']);
-      } else if (rolActivo === 'CLIENTE') {
-        void this.router.navigate(['/requests']);
-      }
+    const rolActivo = this.auth.usuario()?.rolActivo;
+    switch (item.entidadRelacionada) {
+      case 'solicitudes_servicio':
+      case 'COTIZACION':
+      case 'VISITA_PREVIA':
+      case 'REPROGRAMACION_VISITA':
+        if (rolActivo === 'TRABAJADOR') {
+          void this.router.navigate(['/worker-requests']);
+        } else if (rolActivo === 'CLIENTE') {
+          void this.router.navigate(['/requests']);
+        } else if (rolActivo === 'ADMIN' || rolActivo === 'SUPERADMIN') {
+          void this.router.navigate(['/requests']);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  protected puedeAbrirReferencia(item: NotificacionItem): boolean {
+    return [
+      'solicitudes_servicio',
+      'COTIZACION',
+      'VISITA_PREVIA',
+      'REPROGRAMACION_VISITA',
+    ].includes(item.entidadRelacionada ?? '');
+  }
+
+  protected etiquetaReferencia(item: NotificacionItem): string {
+    switch (item.entidadRelacionada) {
+      case 'COTIZACION':
+        return 'Ir a cotizaciones';
+      case 'VISITA_PREVIA':
+        return 'Ir a visitas';
+      case 'REPROGRAMACION_VISITA':
+        return 'Ir a reprogramaciones';
+      default:
+        return 'Ir a solicitudes';
     }
   }
 
@@ -115,8 +149,14 @@ export class NotificationsComponent implements OnInit {
       SOLICITUD_PRIORIDAD_REDUCIDA: 'Vigencia (3 días)',
       SOLICITUD_VENCIDA: 'Caducidad (30 días)',
       NUEVA_SOLICITUD_COMPATIBLE: 'Nueva oportunidad',
+      AMONESTACION: 'Amonestación',
     };
     return mapa[tipo] ?? tipo;
+  }
+
+  protected formatearFecha(fecha: string): string {
+    const valor = new Date(fecha);
+    return Number.isNaN(valor.getTime()) ? '—' : this.formateadorFecha.format(valor);
   }
 
   protected claseTipo(tipo: string): string {
@@ -129,6 +169,8 @@ export class NotificationsComponent implements OnInit {
       case 'SOLICITUD_CANCELADA':
       case 'SOLICITUD_VENCIDA':
         return 'badge badge--inactivo';
+      case 'AMONESTACION':
+        return 'chip chip--superadmin';
       default:
         return 'chip chip--cliente';
     }

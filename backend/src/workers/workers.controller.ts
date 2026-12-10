@@ -131,6 +131,15 @@ export class WorkersController {
     );
   }
 
+  @Get('me/accepted-quotations')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Rol.TRABAJADOR)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Listar cotizaciones aceptadas pendientes de programar' })
+  listarCotizacionesAceptadasPendientes(@CurrentUser() usuario: Usuario) {
+    return this.workersService.listarCotizacionesAceptadasPendientes(usuario);
+  }
+
   @Get('me/schedule')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Consultar agenda de servicios programados del trabajador (CU-16)' })
