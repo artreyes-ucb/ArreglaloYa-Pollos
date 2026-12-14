@@ -129,9 +129,9 @@ export class WorkersService {
             precioEstimado: item.precioEstimado.toFixed(2),
           }),
         );
-        if (nuevosServicios.length) {
-          await servicioRepository.save(nuevosServicios);
-        }
+        perfil.servicios = nuevosServicios.length
+         ? await servicioRepository.save(nuevosServicios)
+         : [];
       }
 
       if (dto.zonasIds !== undefined) {
