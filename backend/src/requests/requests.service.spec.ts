@@ -494,4 +494,70 @@ describe('RequestsService (Bloque 3)', () => {
     expect(serializado).not.toContain('privado@correo.bo');
     expect(serializado).not.toContain('79998888');
   });
+
+  it('devuelve hayDatos=false con 24 horas en cero cuando no hay solicitudes', async () => {
+    const qb = {
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      groupBy: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      getRawMany: jest.fn().mockResolvedValue([]),
+    };
+    solicitudRepo.createQueryBuilder.mockReturnValue(qb);
+
+    const resultado = await service.obtenerHorarioMayorDemanda();
+
+    expect(resultado.hayDatos).toBe(false);
+    expect(resultado.horaPico).toBeNull();
+    expect(resultado.intervalo).toBeNull();
+    expect(resultado.totalSolicitudes).toBe(0);
+    expect(resultado.distribucion).toHaveLength(24);
+    expect(resultado.distribucion.every((item) => item.cantidad === 0)).toBe(true);
+  });
+
+  it('elige la hora más temprana cuando hay empate en el pico', async () => {
+    const qb = {
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      groupBy: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      getRawMany: jest.fn().mockResolvedValue([
+        { hora: 20, cantidad: 3 },
+        { hora: 14, cantidad: 3 },
+        { hora: 9, cantidad: 1 },
+      ]),
+    };
+    solicitudRepo.createQueryBuilder.mockReturnValue(qb);
+
+    const resultado = await service.obtenerHorarioMayorDemanda();
+
+    expect(resultado.hayDatos).toBe(true);
+    expect(resultado.horaPico).toBe(14);
+    expect(resultado.intervalo).toBe('14:00 - 15:00');
+    expect(resultado.totalSolicitudes).toBe(7);
+  });
+
+  it('calcula la distribución por hora y formatea la hora 23 hasta medianoche', async () => {
+    const qb = {
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      groupBy: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      getRawMany: jest.fn().mockResolvedValue([
+        { hora: 23, cantidad: 2 },
+        { hora: 9, cantidad: 1 },
+      ]),
+    };
+    solicitudRepo.createQueryBuilder.mockReturnValue(qb);
+
+    const resultado = await service.obtenerHorarioMayorDemanda();
+
+    expect(resultado.hayDatos).toBe(true);
+    expect(resultado.horaPico).toBe(23);
+    expect(resultado.intervalo).toBe('23:00 - 00:00');
+    expect(resultado.totalSolicitudes).toBe(3);
+    expect(resultado.distribucion[23].cantidad).toBe(2);
+    expect(resultado.distribucion[9].cantidad).toBe(1);
+    expect(resultado.distribucion[0].cantidad).toBe(0);
+  });
 });

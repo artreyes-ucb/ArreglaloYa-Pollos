@@ -8,6 +8,7 @@ import {
   HistoryPaginatedResponse,
   HistoryQueryParams,
   EvaluacionVigenciaResponse,
+  HorarioMayorDemandaResponse,
   ResumenVigenciaResponse,
   SearchSolicitudesParams,
   SearchSolicitudesResponse,
@@ -149,5 +150,9 @@ export class RequestsService {
 
   evaluarVigencia(): Observable<EvaluacionVigenciaResponse> {
     return this.http.post<EvaluacionVigenciaResponse>(`${this.baseUrl}/vigencia/evaluar`, {});
+  }
+
+  obtenerHorarioMayorDemanda(): Observable<HorarioMayorDemandaResponse> {
+    return this.http.get<HorarioMayorDemandaResponse>(`${this.baseUrl}/demand-peak`);
   }
 }

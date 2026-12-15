@@ -277,6 +277,7 @@ Todos los endpoints llevan el prefijo `/api` y requieren `Authorization: Bearer 
 - `PATCH /api/requests/:id` — Modificar solicitud antes de contratación (`CLIENTE`).
 - `PATCH /api/requests/:id/cancel` — Cancelar solicitud antes de contratación (`CLIENTE`).
 - `GET /api/requests/:id/whatsapp-link` — Generar enlace dinámico a WhatsApp con advertencia externa (`CLIENTE`, `TRABAJADOR`).
+- `GET /api/requests/demand-peak` — Consultar el intervalo horario con mayor demanda y la distribución de solicitudes por hora (`ADMIN`, `SUPERADMIN`).
 - `POST /api/requests/vigencia/evaluar` — Ejecutar evaluación manual de reglas de 3 y 30 días (`ADMIN`, `SUPERADMIN`).
 
 ### Cotizaciones y Visitas Previas (`/api/quotations`, `/api/visits`)

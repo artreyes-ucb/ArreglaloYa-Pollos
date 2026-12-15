@@ -22,6 +22,7 @@ import {
 } from '../../core/models/auth.models';
 import {
   EvaluacionVigenciaResponse,
+  HorarioMayorDemandaResponse,
   ResumenVigenciaResponse,
 } from '../../core/models/requests.models';
 import { AuthService } from '../../core/services/auth.service';
@@ -75,6 +76,9 @@ export class SuperadminComponent implements OnInit, OnDestroy {
   protected readonly cargandoVigencia = signal(true);
   protected readonly evaluandoVigencia = signal(false);
   protected readonly errorVigencia = signal('');
+  protected readonly horarioDemanda = signal<HorarioMayorDemandaResponse | null>(null);
+  protected readonly cargandoDemanda = signal(true);
+  protected readonly errorDemanda = signal('');
   protected readonly cargandoAdmins = signal(true);
   protected readonly cargandoAuditoria = signal(true);
   protected readonly errorAdmins = signal('');
@@ -198,6 +202,7 @@ export class SuperadminComponent implements OnInit, OnDestroy {
     this.cargarAuditoria();
     this.cargarPerfilesPendientes();
     this.cargarResumenVigencia();
+    this.cargarHorarioDemanda();
     this.cargarSanciones();
     this.cargarReportes();
 
@@ -207,6 +212,7 @@ export class SuperadminComponent implements OnInit, OnDestroy {
         this.cargarAuditoria(true);
         this.cargarPerfilesPendientes(true);
         this.cargarResumenVigencia(true);
+        this.cargarHorarioDemanda(true);
       }
     }, INTERVALO_ACTUALIZACION_MS);
   }
@@ -393,6 +399,33 @@ export class SuperadminComponent implements OnInit, OnDestroy {
     });
   }
 
+  protected cargarHorarioDemanda(silencioso = false): void {
+    if (!silencioso) {
+      this.cargandoDemanda.set(true);
+    }
+
+    this.requestsService.obtenerHorarioMayorDemanda().subscribe({
+      next: (horario) => {
+        this.horarioDemanda.set(horario);
+        this.cargandoDemanda.set(false);
+        this.errorDemanda.set('');
+      },
+      error: (error: unknown) => {
+        this.cargandoDemanda.set(false);
+        if (!silencioso) {
+          this.errorDemanda.set(
+            mensajeDeError(error, 'No se pudo cargar el horario de mayor demanda.'),
+          );
+        }
+      },
+    });
+  }
+
+  protected alturaBarra(cantidad: number, distribucion: { cantidad: number }[]): number {
+    const maximo = Math.max(...distribucion.map((item) => item.cantidad), 0);
+    return maximo > 0 ? Math.round((cantidad / maximo) * 100) : 0;
+  }
+
   protected ejecutarEvaluacionVigencia(): void {
     if (this.evaluandoVigencia()) {
       return;
@@ -482,6 +515,7 @@ export class SuperadminComponent implements OnInit, OnDestroy {
     this.cargarAuditoria();
     this.cargarPerfilesPendientes();
     this.cargarResumenVigencia();
+    this.cargarHorarioDemanda();
     this.cargarSanciones();
     this.cargarReportes();
   }

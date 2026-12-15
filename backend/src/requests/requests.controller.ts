@@ -187,6 +187,22 @@ export class RequestsController {
     return this.requestsService.buscarParaTrabajador(usuario, filtros);
   }
 
+  @Get('demand-peak')
+  @Roles(Rol.ADMIN, Rol.SUPERADMIN)
+  @ApiOperation({
+    summary: 'Consultar el horario de mayor demanda de solicitudes',
+    description:
+      'Identifica el intervalo horario con más solicitudes de servicio registradas en la plataforma y devuelve la distribución por hora.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Horario de mayor demanda obtenido correctamente',
+  })
+  @ApiResponse({ status: 403, description: 'Requiere rol ADMIN o SUPERADMIN' })
+  obtenerHorarioMayorDemanda() {
+    return this.requestsService.obtenerHorarioMayorDemanda();
+  }
+
   @Get('vigencia/resumen')
   @Roles(Rol.ADMIN, Rol.SUPERADMIN)
   @ApiOperation({
