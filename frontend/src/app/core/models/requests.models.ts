@@ -265,3 +265,16 @@ export interface EvaluacionVigenciaResponse {
   pasadasAVencida: number;
   fechaEvaluacion: string;
 }
+
+export interface DistribucionHoraDemandaItem {
+  hora: number;
+  cantidad: number;
+}
+
+export interface HorarioMayorDemandaResponse {
+  hayDatos: boolean;
+  horaPico: number | null;
+  intervalo: string | null;
+  totalSolicitudes: number;
+  distribucion: DistribucionHoraDemandaItem[];
+}

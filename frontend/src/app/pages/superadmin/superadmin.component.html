@@ -458,6 +458,78 @@
       </div>
     }
   </article>
+
+  <article class="card seccion">
+    <div class="card__header">
+      <div>
+        <h2>Horario de mayor demanda</h2>
+        <p>Intervalo horario con más solicitudes de servicio registradas en la plataforma.</p>
+      </div>
+
+      <div class="celda-acciones">
+        <button
+          class="btn btn--secondary btn--sm"
+          type="button"
+          (click)="cargarHorarioDemanda()"
+          [disabled]="cargandoDemanda()"
+        >
+          Actualizar
+        </button>
+      </div>
+    </div>
+
+    @if (errorDemanda()) {
+      <div class="auditoria-error">
+        <div class="alert alert--error" role="alert">{{ errorDemanda() }}</div>
+      </div>
+    }
+
+    @if (cargandoDemanda() && !horarioDemanda()) {
+      <div class="empty-state">
+        <span class="spinner spinner--dark" aria-hidden="true"></span>
+        <strong>Cargando horario de mayor demanda…</strong>
+      </div>
+    } @else if (horarioDemanda(); as demanda) {
+      <div class="card__body stack">
+        @if (!demanda.hayDatos) {
+          <div class="empty-state" style="padding: 1.5rem 1rem">
+            <strong>Aún no hay solicitudes registradas</strong>
+            <p>Cuando se publiquen solicitudes aparecerá aquí el intervalo horario con mayor demanda.</p>
+          </div>
+        } @else {
+          <div class="demanda-resumen">
+            <div class="vigencia-metric demanda-metric--pico">
+              <span class="vigencia-metric__label">Intervalo con mayor demanda</span>
+              <strong class="vigencia-metric__val">{{ demanda.intervalo }}</strong>
+            </div>
+            <div class="vigencia-metric">
+              <span class="vigencia-metric__label">Total de solicitudes</span>
+              <strong class="vigencia-metric__val">{{ demanda.totalSolicitudes }}</strong>
+            </div>
+          </div>
+
+          <div class="demanda-barras" role="img" aria-label="Distribución de solicitudes por hora">
+            @for (item of demanda.distribucion; track item.hora) {
+              <div
+                class="demanda-barra"
+                [class.demanda-barra--pico]="item.hora === demanda.horaPico"
+                [title]="item.cantidad + ' solicitud(es) a las ' + item.hora + ':00'"
+              >
+                <span class="demanda-barra__val">{{ item.cantidad }}</span>
+                <div class="demanda-barra__track">
+                  <div
+                    class="demanda-barra__fill"
+                    [style.height.%]="alturaBarra(item.cantidad, demanda.distribucion)"
+                  ></div>
+                </div>
+                <span class="demanda-barra__hora">{{ item.hora }}</span>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    }
+  </article>
   }
 
   @if (auth.esSuperadmin()) {
