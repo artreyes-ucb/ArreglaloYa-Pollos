@@ -173,6 +173,19 @@ export interface ResumenVigenciaRespuesta {
   fechaConsulta: string;
 }
 
+export interface DistribucionHoraDemanda {
+  hora: number;
+  cantidad: number;
+}
+
+export interface HorarioMayorDemandaRespuesta {
+  hayDatos: boolean;
+  horaPico: number | null;
+  intervalo: string | null;
+  totalSolicitudes: number;
+  distribucion: DistribucionHoraDemanda[];
+}
+
 @Injectable()
 export class RequestsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RequestsService.name);
@@ -1094,6 +1107,63 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       },
       proximasAVencer: candidatas.slice(0, 10),
       fechaConsulta: ahora.toISOString(),
+    };
+  }
+
+  async obtenerHorarioMayorDemanda(): Promise<HorarioMayorDemandaRespuesta> {
+    // shortcut: agrupa por hora local del servidor
+    const filas = await this.solicitudRepository
+      .createQueryBuilder('s')
+      .select('EXTRACT(HOUR FROM s.fechaPublicacion)::int', 'hora')
+      .addSelect('COUNT(*)::int', 'cantidad')
+      .groupBy('EXTRACT(HOUR FROM s.fechaPublicacion)')
+      .orderBy('hora', 'ASC')
+      .getRawMany<{ hora: number | string; cantidad: number | string }>();
+
+    const distribucion: DistribucionHoraDemanda[] = Array.from(
+      { length: 24 },
+      (_, hora) => ({ hora, cantidad: 0 }),
+    );
+
+    for (const fila of filas) {
+      const hora = Number(fila.hora);
+      if (Number.isInteger(hora) && hora >= 0 && hora < 24) {
+        distribucion[hora].cantidad = Number(fila.cantidad) || 0;
+      }
+    }
+
+    const totalSolicitudes = distribucion.reduce(
+      (total, item) => total + item.cantidad,
+      0,
+    );
+    let horaPico: number | null = null;
+    let cantidadMaxima = 0;
+
+    for (const item of distribucion) {
+      if (item.cantidad > cantidadMaxima) {
+        cantidadMaxima = item.cantidad;
+        horaPico = item.hora;
+      }
+    }
+
+    if (horaPico === null) {
+      return {
+        hayDatos: false,
+        horaPico: null,
+        intervalo: null,
+        totalSolicitudes: 0,
+        distribucion,
+      };
+    }
+
+    const horaFin = String((horaPico + 1) % 24).padStart(2, '0');
+
+    return {
+      hayDatos: true,
+      horaPico,
+      intervalo: `${String(horaPico).padStart(2, '0')}:00 - ${horaFin}:00`,
+      totalSolicitudes,
+      distribucion,
     };
   }
 
