@@ -165,12 +165,33 @@ export class WorkerRequestsComponent implements OnInit {
     );
   }
 
-  protected calcularTotalCotizacion(): number {
-    const valores = this.cotizacionForm.getRawValue();
+  protected calcularPrecioBase(): number {
+  const valores = this.cotizacionForm.getRawValue();
 
-    return (
-      Number(valores.precioManoObra || 0) +
-      Number(valores.precioMateriales || 0)
+  return (
+    Number(valores.precioManoObra || 0) +
+    Number(valores.precioMateriales || 0)
+  );
+}
+
+  protected calcularRecargoUrgencia(): number {
+    if (!this.detalleSolicitud()?.esUrgente) {
+      return 0;
+    }
+
+    const precioBase = this.calcularPrecioBase();
+
+    return Math.round(
+      Math.round(precioBase * 100) * 15 / 100
+    ) / 100;
+  }
+
+  protected calcularTotalCotizacion(): number {
+    return Number(
+      (
+        this.calcularPrecioBase() +
+        this.calcularRecargoUrgencia()
+      ).toFixed(2)
     );
   }
 
@@ -194,6 +215,19 @@ export class WorkerRequestsComponent implements OnInit {
     }
 
     const valores = this.cotizacionForm.getRawValue();
+
+    const total = this.calcularTotalCotizacion();
+
+    if (
+      !Number.isFinite(total) ||
+      total <= 0 ||
+      total > 99999999.99
+    ) {
+      this.errorCotizacion.set(
+        'El precio total debe ser mayor a cero y no superar Bs. 99.999.999,99.',
+      );
+      return;
+    }
 
     const payload: CrearCotizacionPayload = {
       idSolicitud: solicitud.idSolicitud,

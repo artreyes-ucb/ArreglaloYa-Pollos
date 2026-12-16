@@ -162,6 +162,7 @@ export class ClientRequestsComponent implements OnInit, OnDestroy {
       ],
     ],
     fechaPreferida: [''],
+    esUrgente: [false],
     descripcion: [
       '',
       [
@@ -303,6 +304,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
       idZona: this.zonas()[0]?.idZona ?? 0,
       ubicacionGeneral: '',
       fechaPreferida: '',
+      esUrgente: false,
       descripcion: '',
     });
 
@@ -329,6 +331,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
       idZona: solicitud.zona?.idZona ?? 0,
       ubicacionGeneral: solicitud.ubicacionGeneral,
       fechaPreferida: solicitud.fechaPreferida ?? '',
+      esUrgente: solicitud.esUrgente ?? false,
       descripcion: solicitud.descripcion,
     });
 
@@ -425,6 +428,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
           idCategoria: Number(raw.idCategoria),
           idZona: Number(raw.idZona),
           ubicacionGeneral: raw.ubicacionGeneral.trim(),
+          esUrgente: raw.esUrgente,
           descripcion: raw.descripcion.trim(),
           ...(raw.fechaPreferida
             ? { fechaPreferida: raw.fechaPreferida }

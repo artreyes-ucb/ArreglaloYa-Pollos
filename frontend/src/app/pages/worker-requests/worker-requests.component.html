@@ -348,6 +348,15 @@
           <div>
             <span class="eyebrow">CU-02 · Publicar cotización</span>
             <h3 class="quote-section__title">Enviar cotización al cliente</h3>
+            @if (sol.esUrgente) {
+              <div class="alert alert--warning" role="status">
+                <strong>Atención urgente (+15%)</strong>
+                <p>
+                  Introduce los precios normales del servicio.
+                  El sistema aplicará automáticamente el recargo.
+                </p>
+              </div>
+            }
             <p class="field__hint">
               Detalla los costos y el trabajo que estás dispuesto a realizar. El precio total se
               calcula automáticamente.
@@ -406,10 +415,28 @@
                 </div>
               </div>
 
+            @if (sol.esUrgente) {
               <div class="quote-total">
-                <span>Precio total de la cotización</span>
-                <strong>Bs. {{ calcularTotalCotizacion() | number: '1.2-2' }}</strong>
+                <span>Precio base</span>
+                <strong>
+                  Bs. {{ calcularPrecioBase() | number: '1.2-2' }}
+                </strong>
               </div>
+
+              <div class="quote-total">
+                <span>Recargo por urgencia (15%)</span>
+                <strong>
+                  Bs. {{ calcularRecargoUrgencia() | number: '1.2-2' }}
+                </strong>
+              </div>
+            }
+
+            <div class="quote-total">
+              <span>Precio total de la cotización</span>
+              <strong>
+                Bs. {{ calcularTotalCotizacion() | number: '1.2-2' }}
+              </strong>
+            </div>
 
               <div class="field">
                 <label for="alcanceCotizacion">Alcance del trabajo</label>

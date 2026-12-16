@@ -66,6 +66,8 @@ export interface CotizacionItem {
   idSolicitud: string;
   precioManoObra: number;
   precioMateriales: number;
+  esUrgente: boolean;
+  recargoUrgencia: number | string;
   precioTotal: number;
   alcance: string;
   condiciones: string | null;

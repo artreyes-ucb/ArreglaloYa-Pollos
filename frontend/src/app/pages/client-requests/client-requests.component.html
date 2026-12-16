@@ -116,6 +116,11 @@
           </div>
 
           <p class="request-description">{{ sol.descripcion }}</p>
+          @if (sol.esUrgente) {
+            <div class="alert alert-warning">
+              <strong>Atención urgente (+15%)</strong>
+            </div>
+          }
 
           <div class="request-information">
             <div>
@@ -236,6 +241,34 @@
         }
 
         <form [formGroup]="formulario" (ngSubmit)="guardarSolicitud()">
+          @if (!editandoId()) {
+          <div class="form-group">
+            <label for="esUrgente">
+              <input
+                type="checkbox"
+                id="esUrgente"
+                formControlName="esUrgente"
+                style="width: auto; margin-right: 8px;"
+              />
+              Solicitar atención urgente
+            </label>
+
+            <small>
+              Se aplicará automáticamente un recargo del 15%
+              sobre el precio base de las cotizaciones recibidas.
+            </small>
+
+            @if (formulario.controls.esUrgente.value) {
+              <div class="alert alert-warning">
+                Has seleccionado atención urgente (+15%).
+              </div>
+            }
+          </div>
+        } @else if (formulario.controls.esUrgente.value) {
+          <div class="alert alert-warning">
+            Esta solicitud tiene atención urgente (+15%).
+          </div>
+        }
           <div class="form-group">
             <label for="categoria">Categoría / Especialidad *</label>
             <select id="categoria" formControlName="idCategoria">
@@ -536,6 +569,12 @@
                     <small>Materiales</small>
                     <strong>Bs. {{ cotizacion.precioMateriales }}</strong>
                   </div>
+                  @if (cotizacion.esUrgente) {
+                    <div>
+                      <small>Recargo por urgencia (15%)</small>
+                      <strong>Bs. {{ cotizacion.recargoUrgencia }}</strong>
+                    </div>
+                  }
                   <div>
                     <small>Precio total</small>
                     <strong>Bs. {{ cotizacion.precioTotal }}</strong>
