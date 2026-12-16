@@ -3,6 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsInt,
   IsOptional,
   IsPositive,
@@ -10,6 +11,7 @@ import {
   Matches,
   MaxLength,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { MAX_FOTOGRAFIAS_SOLICITUD } from '../requests.constants';
@@ -69,11 +71,22 @@ export class CreateSolicitudDto {
   ubicacionGeneral: string;
 
   @ApiPropertyOptional({
+    description: 'Solicitar atención urgente con un recargo del 15%',
+    example: true,
+    default: false,
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean({
+    message: 'La opción de atención urgente debe ser un valor booleano',
+  })
+  esUrgente?: boolean;
+
+  @ApiPropertyOptional({
     description: 'Fecha preferida para la atención en formato YYYY-MM-DD',
-    example: '2026-11-22',
+    example: '2026-12-20',
   })
   @IsOptional()
-  @IsString({ message: 'La fecha preferida debe tener formato YYYY-MM-DD' })
+  @IsString()
   @Matches(/^\d{4}-\d{2}-\d{2}$/, {
     message: 'La fecha preferida debe tener formato YYYY-MM-DD',
   })

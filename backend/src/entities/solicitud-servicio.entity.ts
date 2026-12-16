@@ -44,6 +44,13 @@ export class SolicitudServicio {
   fechaPreferida: string | null;
 
   @Column({
+  name: 'es_urgente',
+  type: 'boolean',
+  default: false,
+})
+esUrgente: boolean;
+
+  @Column({
     name: 'estado',
     type: 'varchar',
     length: 30,

@@ -103,17 +103,32 @@ export class QuotationsService {
 
     const manoObra = Number(dto.precioManoObra);
     const materiales = Number(dto.precioMateriales);
-    const total = manoObra + materiales;
+    const precioBase = manoObra + materiales;
 
     if (
       !Number.isFinite(manoObra) ||
       !Number.isFinite(materiales) ||
       manoObra < 0 ||
       materiales < 0 ||
-      total <= 0
+      precioBase <= 0
     ) {
       throw new BadRequestException(
         'El precio total de la cotización debe ser mayor a cero.',
+      );
+    }
+
+    // Recargo automático del 15% por atención urgente.
+    const recargoUrgencia = solicitud.esUrgente
+      ? Math.round(Math.round(precioBase * 100) * 15 / 100) / 100
+      : 0;
+
+    const total = Number(
+      (precioBase + recargoUrgencia).toFixed(2),
+    );
+
+    if (total > 99999999.99) {
+      throw new BadRequestException(
+        'El precio total supera el importe máximo permitido.',
       );
     }
 
@@ -128,6 +143,7 @@ export class QuotationsService {
       perfil,
       precioManoObra: manoObra.toFixed(2),
       precioMateriales: materiales.toFixed(2),
+      recargoUrgencia: recargoUrgencia.toFixed(2),
       precioTotal: total.toFixed(2),
       alcance: dto.alcance.trim(),
       condiciones: dto.condiciones?.trim() || null,
@@ -153,9 +169,12 @@ export class QuotationsService {
                 ? 'EN_COTIZACION'
                 : solicitud.estado,
             detalle: {
-              idCotizacion: nueva.idCotizacion,
-              precioTotal: total.toFixed(2),
-            },
+            idCotizacion: nueva.idCotizacion,
+            esUrgente: solicitud.esUrgente,
+            precioBase: precioBase.toFixed(2),
+            recargoUrgencia: recargoUrgencia.toFixed(2),
+            precioTotal: total.toFixed(2),
+          },
           }),
         );
 
@@ -241,6 +260,8 @@ export class QuotationsService {
       idSolicitud,
       precioManoObra: cotizacion.precioManoObra,
       precioMateriales: cotizacion.precioMateriales,
+      esUrgente: solicitud.esUrgente,
+      recargoUrgencia: cotizacion.recargoUrgencia,
       precioTotal: cotizacion.precioTotal,
       alcance: cotizacion.alcance,
       condiciones: cotizacion.condiciones,
@@ -749,9 +770,9 @@ const actualizada = await manager.save(
           );
         }
 
-        // Salvaguarda: el precio base del incremento debe coincidir con el
-        // precio actual de la cotización. Si cambió, aplicar el monto rompería
-        // la invariante `precio_total = precio_mano_obra + precio_materiales`.
+          // Salvaguarda: el precio anterior del incremento debe coincidir
+          // con el precio actual de la cotización para preservar
+          // la integridad del precio total.
         const precioActualCotizacion = Number(cotizacion.precioTotal);
         if (
           Math.round(precioActualCotizacion * 100) !==
@@ -762,9 +783,11 @@ const actualizada = await manager.save(
           );
         }
 
-        // La restricción `chk_cotizacion_precios` exige que
-        // precio_total = precio_mano_obra + precio_materiales, por lo que el
-        // incremento se incorpora a la mano de obra y se actualiza el total.
+        // La restricción chk_cotizacion_precios exige que:
+        // precio_total = precio_mano_obra + precio_materiales
+        // + recargo_urgencia.
+        // El incremento se incorpora a la mano de obra,
+        // conservando el recargo por urgencia original.
         cotizacion.precioManoObra = (
           Number(cotizacion.precioManoObra) + montoIncremento
         ).toFixed(2);
