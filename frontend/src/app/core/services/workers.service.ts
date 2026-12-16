@@ -76,6 +76,20 @@ export interface PerfilTrabajador {
   }[];
 }
 
+export interface PrestadorRecienteItem {
+  idPerfil: string;
+  idUsuario: string;
+  nombres: string;
+  apellidos: string;
+  descripcion: string | null;
+  anosExperiencia: number;
+  fechaRegistro: string | null;
+  diasDesdeRegistro: number;
+  esNuevoPrestador: boolean;
+  especialidades: string[];
+  zonas: string[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class WorkersService {
   private readonly http = inject(HttpClient);
@@ -114,5 +128,9 @@ export class WorkersService {
 
   listarCotizacionesAceptadasPendientes(): Observable<any[]> {
     return this.http.get<any[]>(`${this.baseUrl}/me/accepted-quotations`);
+  }
+
+  listarPrestadoresRecientes(limit = 6): Observable<PrestadorRecienteItem[]> {
+    return this.http.get<PrestadorRecienteItem[]>(`${this.baseUrl}/recent?limit=${limit}`);
   }
 }

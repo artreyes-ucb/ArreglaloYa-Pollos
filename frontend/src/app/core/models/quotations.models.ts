@@ -59,6 +59,8 @@ export interface TrabajadorCotizacion {
   apellidos: string;
   descripcion: string | null;
   anosExperiencia: number | null;
+  fechaRegistro?: string | null;
+  esNuevoPrestador?: boolean;
 }
 
 export interface CotizacionItem {

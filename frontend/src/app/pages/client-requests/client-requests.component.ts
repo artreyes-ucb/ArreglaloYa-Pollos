@@ -2,6 +2,7 @@
 import { DatePipe } from '@angular/common';
 import { Component, OnInit, OnDestroy, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { PrestadorRecienteItem, WorkersService } from '../../core/services/workers.service';
 
 import {
   CategoriaServicioItem,
@@ -215,6 +216,18 @@ export class ClientRequestsComponent implements OnInit, OnDestroy {
     return this.solicitudes().filter((s) => s.estado === filtro);
   });
 
+  private readonly workersService = inject(WorkersService);
+
+  protected readonly prestadoresRecientes = signal<PrestadorRecienteItem[]>([]);
+  protected readonly cargandoPrestadores = signal(false);
+  protected readonly errorPrestadores = signal('');
+  protected readonly soloNuevos7Dias = signal(false);
+
+  protected readonly prestadoresVisibles = computed(() => {
+    const lista = this.prestadoresRecientes();
+    return this.soloNuevos7Dias() ? lista.filter((p) => p.esNuevoPrestador) : lista;
+  });
+
 ngOnInit(): void {
   this.cargarCatalogos();
   this.cargarSolicitudes();
@@ -222,6 +235,8 @@ ngOnInit(): void {
   this.reloj = setInterval(() => {
     this.ahora.set(Date.now());
   }, 1000);
+
+  this.cargarPrestadoresRecientes();
 }
 
 ngOnDestroy(): void {
@@ -229,6 +244,23 @@ ngOnDestroy(): void {
     clearInterval(this.reloj);
   }
 }
+
+protected cargarPrestadoresRecientes(): void {
+    this.cargandoPrestadores.set(true);
+    this.errorPrestadores.set('');
+    this.workersService.listarPrestadoresRecientes(6).subscribe({
+      next: (lista) => {
+        this.prestadoresRecientes.set(lista ?? []);
+        this.cargandoPrestadores.set(false);
+      },
+      error: (err: unknown) => {
+        this.errorPrestadores.set(
+          mensajeDeError(err, 'No se pudo cargar la lista de prestadores recientes.'),
+        );
+        this.cargandoPrestadores.set(false);
+      },
+    });
+  }
   
 protected cotizacionVencida(cotizacion: CotizacionItem): boolean {
   if (!cotizacion.fechaVencimiento) {
