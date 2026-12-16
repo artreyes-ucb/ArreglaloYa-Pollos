@@ -117,6 +117,7 @@ export interface SolicitudServicioItem {
   descripcion: string;
   ubicacionGeneral: string;
   fechaPreferida: string | null;
+  esUrgente: boolean;
   estado: string;
   fechaPublicacion: string;
   fechaVencimiento: string | null;
@@ -143,6 +144,7 @@ export interface CreateSolicitudPayload {
   descripcion: string;
   ubicacionGeneral: string;
   fechaPreferida?: string;
+  esUrgente?: boolean;
   fotografias?: FotografiaSolicitudPayload[];
 }
 

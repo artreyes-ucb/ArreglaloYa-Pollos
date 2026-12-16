@@ -48,6 +48,15 @@ export class Cotizacion {
   precioMateriales: string;
 
   @Column({
+  name: 'recargo_urgencia',
+  type: 'numeric',
+  precision: 10,
+  scale: 2,
+  default: 0,
+  })
+  recargoUrgencia: string;
+
+  @Column({
     name: 'precio_total',
     type: 'numeric',
     precision: 10,

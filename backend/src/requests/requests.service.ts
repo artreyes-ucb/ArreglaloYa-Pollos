@@ -103,6 +103,7 @@ export interface SolicitudResumenRespuesta {
   descripcion: string;
   ubicacionGeneral: string;
   fechaPreferida: string | null;
+  esUrgente: boolean;
   estado: string;
   fechaPublicacion: Date;
   fechaVencimiento: Date | null;
@@ -280,15 +281,16 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
         const historialRepo = manager.getRepository(HistorialSolicitud);
 
         const nueva = solicitudRepo.create({
-          cliente: { idUsuario: usuario.idUsuario },
-          categoria,
-          zona,
-          descripcion: dto.descripcion.trim(),
-          ubicacionGeneral: dto.ubicacionGeneral.trim(),
-          fechaPreferida: dto.fechaPreferida ?? null,
-          estado: ESTADO_SOLICITUD.ACTIVA,
-          fechaPublicacion: ahora,
-          fechaVencimiento,
+        cliente: { idUsuario: usuario.idUsuario },
+        categoria,
+        zona,
+        descripcion: dto.descripcion.trim(),
+        ubicacionGeneral: dto.ubicacionGeneral.trim(),
+        fechaPreferida: dto.fechaPreferida ?? null,
+        esUrgente: dto.esUrgente ?? false,
+        estado: ESTADO_SOLICITUD.ACTIVA,
+        fechaPublicacion: ahora,
+        fechaVencimiento,
         });
 
         const guardada = await solicitudRepo.save(nueva);
@@ -316,6 +318,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
               categoria: categoria.nombre,
               idZona: zona.idZona,
               zona: zona.nombre,
+              esUrgente: dto.esUrgente ?? false,
               cantidadFotografias: dto.fotografias?.length ?? 0,
               fechaVencimiento: fechaVencimiento.toISOString(),
             },
@@ -1713,6 +1716,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       descripcion: solicitud.descripcion,
       ubicacionGeneral: solicitud.ubicacionGeneral,
       fechaPreferida: solicitud.fechaPreferida ?? null,
+      esUrgente: solicitud.esUrgente,
       estado: solicitud.estado,
       fechaPublicacion: solicitud.fechaPublicacion,
       fechaVencimiento: fechaVenc,
