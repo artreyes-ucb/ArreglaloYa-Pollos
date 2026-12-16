@@ -6,6 +6,7 @@ import {
   Post,
   ParseUUIDPipe,
   Patch,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -45,6 +46,18 @@ export class WorkersController {
     @Body() dto: UpdatePerfilTrabajadorDto,
   ) {
     return this.workersService.actualizarMiPerfil(usuario.idUsuario, dto);
+  }
+
+  @Get('recent')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Listar prestadores más recientes e identificar registros de los últimos 7 días',
+  })
+  @UseGuards(JwtAuthGuard)
+  listarPrestadoresRecientes(@Query('limit') limit?: string) {
+    const parsedLimit = limit ? Number(limit) : 6;
+    return this.workersService.listarPrestadoresRecientes(parsedLimit);
   }
 
   // Solo perfiles aprobados son visibles públicamente. No requiere autenticación.

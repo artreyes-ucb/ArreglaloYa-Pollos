@@ -245,6 +245,68 @@ export class WorkersService {
     };
   }
 
+  private calcularAntiguedadPrestador(
+    fechaRegistro: Date | string | null | undefined,
+  ): { esNuevoPrestador: boolean; diasDesdeRegistro: number } {
+    if (!fechaRegistro) {
+      return { esNuevoPrestador: false, diasDesdeRegistro: 999 };
+    }
+    const fecha = new Date(fechaRegistro);
+    if (Number.isNaN(fecha.getTime())) {
+      return { esNuevoPrestador: false, diasDesdeRegistro: 999 };
+    }
+    const diffMs = Math.max(0, Date.now() - fecha.getTime());
+    const dias = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    return {
+      esNuevoPrestador: dias <= 7,
+      diasDesdeRegistro: dias,
+    };
+  }
+
+  async listarPrestadoresRecientes(limite = 6) {
+    const limiteSeguro = Math.min(Math.max(Number(limite) || 6, 1), 20);
+
+    const perfiles = await this.dataSource
+      .getRepository(PerfilTrabajador)
+      .createQueryBuilder('perfil')
+      .innerJoinAndSelect('perfil.usuario', 'usuario')
+      .leftJoinAndSelect('perfil.servicios', 'servicios')
+      .leftJoinAndSelect('servicios.categoria', 'categoria')
+      .leftJoinAndSelect('perfil.zonas', 'zonas')
+      .where('perfil.estadoValidacion = :estado', { estado: 'APROBADO' })
+      .andWhere('usuario.estado = :estadoUsuario', { estadoUsuario: 'ACTIVO' })
+      .orderBy('usuario.fechaRegistro', 'DESC')
+      .take(limiteSeguro)
+      .getMany();
+
+    return perfiles.map((perfil) => {
+      const { esNuevoPrestador, diasDesdeRegistro } =
+        this.calcularAntiguedadPrestador(perfil.usuario.fechaRegistro);
+
+      const especialidades = Array.from(
+        new Set(
+          (perfil.servicios ?? [])
+            .map((s) => s.categoria?.nombre)
+            .filter((nombre): nombre is string => Boolean(nombre)),
+        ),
+      );
+
+      return {
+        idPerfil: perfil.idPerfil,
+        idUsuario: perfil.usuario.idUsuario,
+        nombres: perfil.usuario.nombres,
+        apellidos: perfil.usuario.apellidos,
+        descripcion: perfil.descripcion,
+        anosExperiencia: perfil.anosExperiencia,
+        fechaRegistro: perfil.usuario.fechaRegistro,
+        diasDesdeRegistro,
+        esNuevoPrestador,
+        especialidades,
+        zonas: (perfil.zonas ?? []).map((z) => z.nombre),
+      };
+    });
+  }
+
   private mapearPerfilPropio(perfil: PerfilTrabajador) {
     return {
       idPerfil: perfil.idPerfil,
