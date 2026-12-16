@@ -273,7 +273,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
         this.zonas.set(res.zonas);
       },
       error: () => {
-        // El error principal se mostrarÃ¡ al intentar publicar si fallÃ³ el catÃ¡logo.
+        // El error principal se mostrará al intentar publicar si falló el catálogo.
       },
     });
   }
@@ -380,7 +380,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
 
     if (this.fotosAdjuntas().length >= 5) {
       this.errorForm.set(
-        'Puedes adjuntar como mÃ¡ximo 5 fotografÃ­as por solicitud.',
+        'Puedes adjuntar como máximo 5 fotografías por solicitud.',
       );
       return;
     }
@@ -403,7 +403,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
       error: (err: unknown) => {
         this.subiendoFoto.set(false);
         this.errorForm.set(
-          mensajeDeError(err, 'No se pudo subir la fotografÃ­a.'),
+          mensajeDeError(err, 'No se pudo subir la fotografía.'),
         );
       },
     });
@@ -650,8 +650,8 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
           this.incrementoRespondiendo.set(null);
           this.mensajeExito.set(
             decision === 'APROBADO'
-              ? 'Incremento aprobado. El precio de la cotizaciÃ³n y del servicio fue actualizado.'
-              : 'Incremento rechazado. El precio no se modificÃ³.',
+              ? 'Incremento aprobado. El precio de la cotización y del servicio fue actualizado.'
+              : 'Incremento rechazado. El precio no se modificó.',
           );
           const idSolicitud = this.detalleAbierto()?.idSolicitud;
           if (idSolicitud) {
@@ -670,7 +670,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
       });
   }
 
-  // Aceptar o rechazar cotizaciÃ³n
+  // Aceptar o rechazar cotización
   protected cargarVisitas(idSolicitud: string): void {
     this.cargandoVisitas.set(true);
     this.errorVisitas.set('');
@@ -749,12 +749,12 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
         this.guardandoReprogramacion.set(false);
         this.reprogramandoVisitaId.set(null);
         this.reprogramForm.reset({ fechaPropuesta: '', horaInicioPropuesta: '', horaFinPropuesta: '', motivo: '' });
-        this.mensajeExito.set('Solicitud de reprogramaciÃ³n enviada. La contraparte debe aceptarla.');
+        this.mensajeExito.set('Solicitud de reprogramación enviada. La contraparte debe aceptarla.');
         const idSolicitud = this.detalleAbierto()?.idSolicitud;
         if (idSolicitud) this.cargarVisitas(idSolicitud);
         this.notificationsService.refrescarContador();
       },
-      error: (err: unknown) => { this.guardandoReprogramacion.set(false); this.errorVisitas.set(mensajeDeError(err, 'No se pudo solicitar la reprogramaciÃ³n.')); },
+      error: (err: unknown) => { this.guardandoReprogramacion.set(false); this.errorVisitas.set(mensajeDeError(err, 'No se pudo solicitar la reprogramación.')); },
     });
   }
 
@@ -765,12 +765,12 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
     this.visitsService.responderReprogramacion(visita.idVisita, rep.idReprogramacion, { decision }).subscribe({
       next: (res) => {
         this.respuestaReprogramacionId.set(null);
-        this.mensajeExito.set(res.estado === 'ACEPTADA' ? 'ReprogramaciÃ³n aceptada. La visita fue actualizada.' : 'La propuesta de reprogramaciÃ³n fue rechazada.');
+        this.mensajeExito.set(res.estado === 'ACEPTADA' ? 'Reprogramación aceptada. La visita fue actualizada.' : 'La propuesta de reprogramación fue rechazada.');
         const idSolicitud = this.detalleAbierto()?.idSolicitud;
         if (idSolicitud) this.cargarVisitas(idSolicitud);
         this.notificationsService.refrescarContador();
       },
-      error: (err: unknown) => { this.respuestaReprogramacionId.set(null); this.errorVisitas.set(mensajeDeError(err, 'No se pudo responder la reprogramaciÃ³n.')); },
+      error: (err: unknown) => { this.respuestaReprogramacionId.set(null); this.errorVisitas.set(mensajeDeError(err, 'No se pudo responder la reprogramación.')); },
     });
   }
 
@@ -781,12 +781,12 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
     this.visitsService.cancelarReprogramacion(visita.idVisita, rep.idReprogramacion).subscribe({
       next: () => {
         this.respuestaReprogramacionId.set(null);
-        this.mensajeExito.set('Propuesta de reprogramaciÃ³n cancelada.');
+        this.mensajeExito.set('Propuesta de reprogramación cancelada.');
         const idSolicitud = this.detalleAbierto()?.idSolicitud;
         if (idSolicitud) this.cargarVisitas(idSolicitud);
         this.notificationsService.refrescarContador();
       },
-      error: (err: unknown) => { this.respuestaReprogramacionId.set(null); this.errorVisitas.set(mensajeDeError(err, 'No se pudo cancelar la reprogramaciÃ³n.')); },
+      error: (err: unknown) => { this.respuestaReprogramacionId.set(null); this.errorVisitas.set(mensajeDeError(err, 'No se pudo cancelar la reprogramación.')); },
     });
   }
 
@@ -832,8 +832,8 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
 
           this.mensajeExito.set(
             decision === 'ACEPTADA'
-              ? 'CotizaciÃ³n aceptada correctamente.'
-              : 'CotizaciÃ³n rechazada correctamente.',
+              ? 'Cotización aceptada correctamente.'
+              : 'Cotización rechazada correctamente.',
           );
 
           this.cargarSolicitudes();
@@ -845,7 +845,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
           this.errorCotizaciones.set(
             mensajeDeError(
               err,
-              'No se pudo registrar tu decisiÃ³n.',
+              'No se pudo registrar tu decisión.',
             ),
           );
         },
@@ -995,7 +995,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
           this.solicitudACancelar.set(null);
 
           this.mensajeExito.set(
-            `${res.mensaje} (#${res.solicitud.referencia}). Se registrÃ³ en el historial.`,
+            `${res.mensaje} (#${res.solicitud.referencia}). Se registró en el historial.`,
           );
 
           this.cargarSolicitudes();
@@ -1046,13 +1046,13 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
   protected etiquetaEstado(estado: string): string {
     const mapa: Record<string, string> = {
       ACTIVA: 'Activa',
-      PRIORIDAD_REDUCIDA: 'Prioridad reducida (3+ dÃ­as)',
-      EN_COTIZACION: 'En cotizaciÃ³n',
+      PRIORIDAD_REDUCIDA: 'Prioridad reducida (3+ días)',
+      EN_COTIZACION: 'En cotización',
       PROGRAMADA: 'Programada',
       CONTRATADA: 'Contratada',
       COMPLETADA: 'Completada',
       CANCELADA: 'Cancelada',
-      VENCIDA: 'Vencida (30 dÃ­as)',
+      VENCIDA: 'Vencida (30 días)',
     };
 
     return mapa[estado] ?? estado;

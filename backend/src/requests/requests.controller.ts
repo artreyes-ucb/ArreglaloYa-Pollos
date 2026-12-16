@@ -137,7 +137,7 @@ export class RequestsController {
   @ApiOperation({
     summary: 'Publicar nueva solicitud de servicio (CU-01 / HU-F04)',
     description:
-      'Registra una solicitud en estado ACTIVA con vigencia máxima de 30 días, fotografías opcionales y notificaciones automÃƒÂ¡ticas.',
+      'Registra una solicitud en estado ACTIVA con vigencia máxima de 30 días, fotografías opcionales y notificaciones automáticas.',
   })
   @ApiResponse({ status: 201, description: 'Solicitud creada correctamente' })
   @ApiResponse({ status: 400, description: 'Datos inválidos o incompletos' })
@@ -222,7 +222,7 @@ export class RequestsController {
   @ApiOperation({
     summary: 'Evaluar vigencia de solicitudes (RF-09 / RN-05)',
     description:
-      'Aplica las reglas de negocio de 3 días sin respuesta (PRIORIDAD_REDUCIDA) y caducidad máxima de 30 días (VENCIDA), generando historial, auditorÃƒÂ­a y notificaciones.',
+      'Aplica las reglas de negocio de 3 días sin respuesta (PRIORIDAD_REDUCIDA) y caducidad máxima de 30 días (VENCIDA), generando historial, auditoría y notificaciones.',
   })
   @ApiResponse({
     status: 201,
@@ -328,7 +328,7 @@ export class RequestsController {
   @ApiOperation({
     summary: 'Cancelar una solicitud propia antes de la contratación (CU-14)',
     description:
-      'Marca la solicitud como CANCELADA si aún no fue contratada ni programada. Si ya tiene servicio contratado, rechaza la operaciÃƒÂ³n y remite al procedimiento CU-17.',
+      'Marca la solicitud como CANCELADA si aún no fue contratada ni programada. Si ya tiene servicio contratado, rechaza la operación y remite al procedimiento CU-17.',
   })
   @ApiParam({ name: 'id', description: 'UUID de la solicitud' })
   @ApiResponse({ status: 200, description: 'Solicitud cancelada correctamente' })

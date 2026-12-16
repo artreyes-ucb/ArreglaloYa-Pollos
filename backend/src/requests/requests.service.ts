@@ -372,7 +372,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       idUsuario: usuario.idUsuario,
       tipo: 'SOLICITUD_PUBLICADA',
       titulo: `Solicitud #${referencia} publicada`,
-      mensaje: `Tu solicitud de ${categoria.nombre} en ${zona.nombre} estÃƒÆ’Ã‚Â¡ activa y vigente por ${DIAS_CADUCIDAD_MAXIMA} días.`,
+      mensaje: `Tu solicitud de ${categoria.nombre} en ${zona.nombre} está activa y vigente por ${DIAS_CADUCIDAD_MAXIMA} días.`,
       entidadRelacionada: 'solicitudes_servicio',
       idEntidadRelacionada: idSolicitudCreada,
     });
@@ -637,7 +637,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
    * Historial avanzado paginado y filtrado.
    *
    * Los filtros se aplican en PostgreSQL mediante QueryBuilder; nunca se
-   * descarga el historial completo para filtrarlo en memoria. La autorizaciÃƒÆ’Ã‚Â³n
+   * descarga el historial completo para filtrarlo en memoria. La autorización
    * reutiliza las mismas reglas del detalle: propietario, administrador o
    * trabajador asignado / habilitado para la solicitud.
    */
@@ -763,7 +763,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
 
     if (ESTADOS_CONTRATADOS_O_PROGRAMADOS.includes(solicitud.estado)) {
       throw new BadRequestException(
-        'Esta solicitud ya corresponde a un servicio programado o contratado y no puede modificarse aquÃƒÆ’Ã‚Â­.',
+        'Esta solicitud ya corresponde a un servicio programado o contratado y no puede modificarse aquí.',
       );
     }
 
@@ -896,7 +896,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       usuario.idUsuario,
       'SOLICITUD_MODIFICADA',
       `Solicitud #${referencia} modificada por el cliente`,
-      `El cliente actualizó la solicitud #${referencia} (${camposModificados.join(', ')}). Revisa los cambios para verificar si tu cotizaciÃƒÆ’Ã‚Â³n enviada sigue vigente.`,
+      `El cliente actualizó la solicitud #${referencia} (${camposModificados.join(', ')}). Revisa los cambios para verificar si tu cotización enviada sigue vigente.`,
     );
 
     await this.auditService.registrarEvento(
@@ -921,7 +921,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * CU-14: Cancelar una solicitud propia antes de la contratación.
-   * Si el servicio ya estÃƒÆ’Ã‚Â¡ contratado/programado, impide cancelarla aquÃƒÆ’Ã‚Â­ y remite al CU-17.
+   * Si el servicio ya está contratado/programado, impide cancelarla aquí y remite al CU-17.
    */
   async cancelarSolicitud(
     usuario: Usuario,
@@ -947,7 +947,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
 
     if (ESTADOS_CONTRATADOS_O_PROGRAMADOS.includes(solicitud.estado)) {
       throw new BadRequestException(
-        'La solicitud ya cuenta con un servicio programado o contratado. Debes utilizar el procedimiento de cancelaciÃƒÆ’Ã‚Â³n de servicio contratado (CU-17).',
+        'La solicitud ya cuenta con un servicio programado o contratado. Debes utilizar el procedimiento de cancelación de servicio contratado (CU-17).',
       );
     }
 
@@ -1124,9 +1124,9 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * RF-09 / RN-05: Control automÃƒÆ’Ã‚Â¡tico de vigencia y prioridad de solicitudes:
+   * RF-09 / RN-05: Control automático de vigencia y prioridad de solicitudes:
    * - Tras 3 días sin respuesta -> estado PRIORIDAD_REDUCIDA + aviso al cliente.
-   * - Tras 30 días (fecha_vencimiento cumplida) -> estado VENCIDA + exclusiÃƒÆ’Ã‚Â³n del buscador + aviso al cliente.
+   * - Tras 30 días (fecha_vencimiento cumplida) -> estado VENCIDA + exclusión del buscador + aviso al cliente.
    */
   async evaluarVigenciaSolicitudes(
     forzar = false,
@@ -1196,7 +1196,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
         solicitud.estado = ESTADO_SOLICITUD.VENCIDA;
         solicitud.fechaVencimiento = fechaVenc;
 
-        // El cambio de estado y su evento se confirman en la misma transacciÃƒÆ’Ã‚Â³n.
+        // El cambio de estado y su evento se confirman en la misma transacción.
         await this.dataSource.transaction(async (manager) => {
           await manager.getRepository(SolicitudServicio).save(solicitud);
           await manager.getRepository(HistorialSolicitud).save(
@@ -1229,7 +1229,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
           idUsuario: solicitud.cliente.idUsuario,
           tipo: 'SOLICITUD_VENCIDA',
           titulo: `Solicitud #${referencia} vencida`,
-          mensaje: `Tu solicitud de ${solicitud.categoria?.nombre ?? 'servicio'} cumpliÃƒÆ’Ã‚Â³ el lÃƒÆ’Ã‚Â­mite máximo de ${DIAS_CADUCIDAD_MAXIMA} días y dejÃƒÆ’Ã‚Â³ de recibir ofertas.`,
+          mensaje: `Tu solicitud de ${solicitud.categoria?.nombre ?? 'servicio'} cumplió el límite máximo de ${DIAS_CADUCIDAD_MAXIMA} días y dejó de recibir ofertas.`,
           entidadRelacionada: 'solicitudes_servicio',
           idEntidadRelacionada: solicitud.idSolicitud,
         });
@@ -1238,7 +1238,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
 
-      // 2) PÃƒÆ’Ã‚Â©rdida de prioridad tras 3 días sin respuestas (solo si sigue en ACTIVA).
+      // 2) Pérdida de prioridad tras 3 días sin respuestas (solo si sigue en ACTIVA).
       if (
         solicitud.estado === ESTADO_SOLICITUD.ACTIVA &&
         msTranscurridos >= limite3DiasMs
@@ -1295,30 +1295,30 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Recomendaciones personalizadas (Examen): determina la categorÃƒÆ’Ã‚Â­a mÃƒÆ’Ã‚Â¡s solicitada
+   * Recomendaciones personalizadas (Examen): determina la categoría más solicitada
    * por el cliente autenticado a partir de su historial real y devuelve hasta 3
-   * servicios disponibles de esa categorÃƒÆ’Ã‚Â­a.
+   * servicios disponibles de esa categoría.
    *
    * Criterio de historial (documentado):
    * - Se consideran TODAS las solicitudes del cliente (cualquier estado), porque el
-   *   historial de interÃƒÆ’Ã‚Â©s/contratación incluye tambiÃƒÆ’Ã‚Â©n solicitudes completadas,
+   *   historial de interés/contratación incluye también solicitudes completadas,
    *   contratadas, programadas, canceladas o vencidas; no solo las abiertas.
-   * - Se excluyen solicitudes sin categorÃƒÆ’Ã‚Â­a (id_categoria NULL) porque no aportan
-   *   seÃƒÆ’Ã‚Â±al para recomendar por categorÃƒÆ’Ã‚Â­a.
-   * - Empate: 1) mayor cantidad de solicitudes; 2) categorÃƒÆ’Ã‚Â­a solicitada mÃƒÆ’Ã‚Â¡s
+   * - Se excluyen solicitudes sin categoría (id_categoria NULL) porque no aportan
+   *   señal para recomendar por categoría.
+   * - Empate: 1) mayor cantidad de solicitudes; 2) categoría solicitada más
    *   recientemente (MAX fecha_publicacion); 3) menor id_categoria (desempate estable).
    *
    * Criterio de "servicio disponible" (documentado, basado en reglas reales del sistema):
    * - El sistema NO tiene un flag de disponibilidad por servicio ofertado.
    * - Se considera disponible un servicio de un perfil APROBADO (regla usada por
-   *   perfiles pÃƒÆ’Ã‚Âºblicos / operaciÃƒÆ’Ã‚Â³n de trabajadores) cuyo usuario estÃƒÆ’Ã‚Â© ACTIVO.
+   *   perfiles públicos / operación de trabajadores) cuyo usuario esté ACTIVO.
    * - No se asume disponibilidad horaria (agenda) porque depende de fecha/hora.
    */
   async obtenerRecomendaciones(
     usuario: Usuario,
   ): Promise<RecomendacionesClienteRespuesta> {
     const criterioEmpate =
-      'Mayor cantidad de solicitudes del cliente; en empate, la categorÃƒÆ’Ã‚Â­a con solicitud más reciente (MAX fecha_publicacion); si persiste, menor idCategoria.';
+      'Mayor cantidad de solicitudes del cliente; en empate, la categoría con solicitud más reciente (MAX fecha_publicacion); si persiste, menor idCategoria.';
 
     const filas = await this.solicitudRepository
       .createQueryBuilder('s')
@@ -1354,7 +1354,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
         criterioEmpate,
         recomendaciones: [],
         mensaje:
-          'TodavÃƒÆ’Ã‚Â­a no existen suficientes datos para generar recomendaciones personalizadas.',
+          'Todavía no existen suficientes datos para generar recomendaciones personalizadas.',
       };
     }
 
@@ -1411,15 +1411,15 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       recomendaciones,
       mensaje:
         recomendaciones.length === 0
-          ? `No hay servicios disponibles en tu categorÃƒÆ’Ã‚Â­a mÃƒÆ’Ã‚Â¡s solicitada (${categoriaPrincipal.nombre}) por el momento.`
+          ? `No hay servicios disponibles en tu categoría más solicitada (${categoriaPrincipal.nombre}) por el momento.`
           : null,
     };
   }
 
   /**
    * CU-25 / HU-F20 / RNF-09: Generador dinámico de enlaces a WhatsApp para usuarios autorizados.
-   * No expone datos confidenciales innecesarios y advierte explÃƒÆ’Ã‚Â­citamente que la comunicaciÃƒÆ’Ã‚Â³n
-   * ocurre fuera de la plataforma ArrÃƒÆ’Ã‚Â©glalo Ya.
+   * No expone datos confidenciales innecesarios y advierte explícitamente que la comunicación
+   * ocurre fuera de la plataforma Arréglalo Ya.
    */
   async generarEnlaceWhatsapp(
     usuario: Usuario,
@@ -1484,12 +1484,12 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       );
       if (!telefonoNormalizado) {
         throw new BadRequestException(
-          'El contacto del cliente no estÃƒÆ’Ã‚Â¡ disponible en este momento',
+          'El contacto del cliente no está disponible en este momento',
         );
       }
 
       const destinatarioNombre = this.formatearNombrePublico(solicitud.cliente);
-      const mensajePrellenado = `Hola ${solicitud.cliente.nombres}, te contacto desde ArrÃƒÆ’Ã‚Â©glalo Ya respecto a tu solicitud #${referencia} de ${categoriaNombre} en ${zonaNombre}.`;
+      const mensajePrellenado = `Hola ${solicitud.cliente.nombres}, te contacto desde Arréglalo Ya respecto a tu solicitud #${referencia} de ${categoriaNombre} en ${zonaNombre}.`;
 
       return {
         url: `https://wa.me/${telefonoNormalizado}?text=${encodeURIComponent(mensajePrellenado)}`,
@@ -1523,7 +1523,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
 
       if (!perfilDestino || !perfilDestino.usuario) {
         throw new BadRequestException(
-          'AÃƒÆ’Ã‚Âºn no existe un trabajador asignado o seleccionado para contactar en esta solicitud',
+          'Aún no existe un trabajador asignado o seleccionado para contactar en esta solicitud',
         );
       }
 
@@ -1532,12 +1532,12 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       );
       if (!telefonoNormalizado) {
         throw new BadRequestException(
-          'El contacto del trabajador no estÃƒÆ’Ã‚Â¡ disponible en este momento',
+          'El contacto del trabajador no está disponible en este momento',
         );
       }
 
       const destinatarioNombre = `${perfilDestino.usuario.nombres} ${perfilDestino.usuario.apellidos}`;
-      const mensajePrellenado = `Hola ${perfilDestino.usuario.nombres}, soy ${usuario.nombres} de ArrÃƒÆ’Ã‚Â©glalo Ya. Te escribo sobre mi solicitud #${referencia} de ${categoriaNombre} en ${zonaNombre}.`;
+      const mensajePrellenado = `Hola ${perfilDestino.usuario.nombres}, soy ${usuario.nombres} de Arréglalo Ya. Te escribo sobre mi solicitud #${referencia} de ${categoriaNombre} en ${zonaNombre}.`;
 
       return {
         url: `https://wa.me/${telefonoNormalizado}?text=${encodeURIComponent(mensajePrellenado)}`,
@@ -1795,7 +1795,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
         idUsuario,
         tipo: 'NUEVA_SOLICITUD_COMPATIBLE',
         titulo: `Nueva solicitud de ${categoria.nombre}`,
-        mensaje: `Se publicÃƒÆ’Ã‚Â³ la solicitud #${referencia} de ${categoria.nombre} en ${zona.nombre}. Revisa el buscador para postularte.`,
+        mensaje: `Se publicó la solicitud #${referencia} de ${categoria.nombre} en ${zona.nombre}. Revisa el buscador para postularte.`,
         entidadRelacionada: 'solicitudes_servicio',
         idEntidadRelacionada: idSolicitud,
       })),
@@ -1905,7 +1905,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       Number.isNaN(fecha.getTime()) ||
       fecha.toISOString().slice(0, 10) !== fechaPreferida
     ) {
-      throw new BadRequestException('La fecha preferida no es una fecha vÃƒÆ’Ã‚Â¡lida');
+      throw new BadRequestException('La fecha preferida no es una fecha válida');
     }
 
     const hoyStr = new Intl.DateTimeFormat('en-CA', {
@@ -1939,7 +1939,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
 
       if (!esRutaLocal && !esUrlHttp) {
         throw new BadRequestException(
-          'Cada fotografía debe corresponder a una imagen subida en la plataforma o a una URL http/https vÃƒÆ’Ã‚Â¡lida',
+          'Cada fotografía debe corresponder a una imagen subida en la plataforma o a una URL http/https válida',
         );
       }
     }
@@ -1955,7 +1955,7 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       return null;
     }
 
-    // TelÃƒÆ’Ã‚Â©fonos mÃƒÆ’Ã‚Â³viles/fijos en Bolivia suelen tener 8 dÃƒÆ’Ã‚Â­gitos (6xxxxxxx / 7xxxxxxx / 4xxxxxxx).
+    // Teléfonos móviles/fijos en Bolivia suelen tener 8 dígitos (6xxxxxxx / 7xxxxxxx / 4xxxxxxx).
     if (soloDigitos.length === 8) {
       return `591${soloDigitos}`;
     }

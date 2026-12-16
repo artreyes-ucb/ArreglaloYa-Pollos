@@ -65,7 +65,7 @@ export interface HistoryQueryParams {
   order?: 'ASC' | 'DESC';
 }
 
-/** Meta informaciÃ³n de la paginaciÃ³n */
+/** Meta información de la paginación */
 export interface HistoryPaginationMeta {
   total: number;
   page: number;
