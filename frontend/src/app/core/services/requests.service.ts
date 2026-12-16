@@ -5,6 +5,7 @@ import { environment } from '../../../environments/environment';
 import {
   CatalogosSolicitudes,
   CreateSolicitudPayload,
+  RecomendacionesClienteResponse,
   SearchSolicitudesParams,
   SearchSolicitudesResponse,
   SolicitudServicioDetalle,
@@ -92,6 +93,10 @@ export class RequestsService {
     return this.http.get<WhatsappLinkResponse>(`${this.baseUrl}/${idSolicitud}/whatsapp-link`, {
       params,
     });
+  }
+
+  obtenerRecomendaciones(): Observable<RecomendacionesClienteResponse> {
+    return this.http.get<RecomendacionesClienteResponse>(`${this.baseUrl}/recommendations`);
   }
 
   resolverUrlImagen(rutaImagen: string): string {

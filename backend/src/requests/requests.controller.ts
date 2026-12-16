@@ -186,6 +186,20 @@ export class RequestsController {
     return this.requestsService.buscarParaTrabajador(usuario, filtros);
   }
 
+  @Get('recommendations')
+  @Roles(Rol.CLIENTE)
+  @ApiOperation({
+    summary: 'Obtener recomendaciones personalizadas para el cliente autenticado',
+    description:
+      'Analiza el historial real de solicitudes del cliente autenticado, identifica la categoría más solicitada (con criterio de desempate documentado) y devuelve hasta 3 servicios disponibles de esa categoría. No usa datos ficticios.',
+  })
+  @ApiResponse({ status: 200, description: 'Recomendaciones generadas (o mensaje cuando no hay datos suficientes)' })
+  @ApiResponse({ status: 401, description: 'No autenticado' })
+  @ApiResponse({ status: 403, description: 'El rol activo debe ser CLIENTE' })
+  obtenerRecomendaciones(@CurrentUser() usuario: Usuario) {
+    return this.requestsService.obtenerRecomendaciones(usuario);
+  }
+
   @Post('vigencia/evaluar')
   @Roles(Rol.ADMIN, Rol.SUPERADMIN)
   @ApiOperation({

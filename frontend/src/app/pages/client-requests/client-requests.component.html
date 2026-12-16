@@ -11,7 +11,7 @@
     </div>
 
     <div class="header-actions">
-      <button type="button" class="btn btn-secondary" (click)="cargarSolicitudes()">
+      <button type="button" class="btn btn-secondary" (click)="cargarSolicitudes(); cargarRecomendaciones()">
         Actualizar
       </button>
       <button type="button" class="btn btn-primary" (click)="abrirNuevaSolicitud()">
@@ -45,6 +45,57 @@
       <span>Programadas / Contratadas</span>
       <strong>{{ resumenEstados().programadas }}</strong>
     </article>
+  </section>
+
+  <section class="recommendations-section" style="margin:1.5rem 0;padding:1.25rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow-xs)">
+    <header class="section-heading">
+      <div>
+        <span class="eyebrow">Para ti</span>
+        <h2 id="recomendaciones-title">Servicios recomendados</h2>
+        <p style="margin:.35rem 0 0;color:var(--text-soft);font-size:.9rem">Basado en la categoría que más has solicitado.</p>
+      </div>
+      <button type="button" class="btn btn-secondary" (click)="cargarRecomendaciones()" [disabled]="cargandoRecomendaciones()">
+        {{ cargandoRecomendaciones() ? 'Cargando...' : 'Actualizar' }}
+      </button>
+    </header>
+
+    @if (cargandoRecomendaciones()) {
+      <div class="loading-state">Analizando tu historial para generar recomendaciones...</div>
+    } @else if (errorRecomendaciones()) {
+      <div class="alert alert-error">{{ errorRecomendaciones() }}</div>
+    } @else if (recomendaciones(); as rec) {
+      @if (rec.categoriaPrincipal) {
+        <p style="margin:.35rem 0 0;color:var(--text-soft);font-size:.92rem">
+          Tu categoría más solicitada: <strong>{{ rec.categoriaPrincipal.nombre }}</strong>
+          ({{ rec.categoriaPrincipal.totalSolicitudes }} solicitud{{ rec.categoriaPrincipal.totalSolicitudes === 1 ? '' : 'es' }}).
+        </p>
+      }
+
+      @if (rec.mensaje && rec.recomendaciones.length === 0) {
+        <div class="empty-state">
+          <p>{{ rec.mensaje }}</p>
+        </div>
+      } @else if (rec.recomendaciones.length > 0) {
+        <div class="requests-list" style="margin-top:1rem">
+          @for (servicio of rec.recomendaciones; track servicio.idServicioTrabajador) {
+            <article class="recommendation-card request-card">
+              <span class="category-label">{{ servicio.categoria.nombre }}</span>
+              <h3 style="margin:.65rem 0 .35rem;font-size:1rem;color:var(--text)">{{ servicio.nombreServicio }}</h3>
+              <p style="margin:.35rem 0 0;color:var(--text-soft);font-size:.92rem">
+                Por {{ servicio.trabajador.nombres }} {{ servicio.trabajador.apellidos }}
+              </p>
+              @if (servicio.descripcion) {
+                <p style="margin:0 0 .75rem;color:var(--text);font-size:.9rem;line-height:1.5;overflow-wrap:anywhere">{{ servicio.descripcion }}</p>
+              }
+              <p style="margin-top:.75rem;display:flex;flex-direction:column;gap:.15rem">
+                <small>Precio estimado</small>
+                <strong style="color:var(--primary)">Bs. {{ servicio.precioEstimado }}</strong>
+              </p>
+            </article>
+          }
+        </div>
+      }
+    }
   </section>
 
   <nav class="filter-bar">

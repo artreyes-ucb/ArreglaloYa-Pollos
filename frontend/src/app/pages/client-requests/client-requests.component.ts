@@ -6,6 +6,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
   CategoriaServicioItem,
   FotografiaSolicitudPayload,
+  RecomendacionesClienteResponse,
   SolicitudServicioDetalle,
   SolicitudServicioItem,
   WhatsappLinkResponse,
@@ -51,6 +52,11 @@ export class ClientRequestsComponent implements OnInit {
   protected readonly cargando = signal(false);
   protected readonly errorCarga = signal('');
   protected readonly mensajeExito = signal('');
+
+  // Recomendaciones personalizadas (Examen)
+  protected readonly recomendaciones = signal<RecomendacionesClienteResponse | null>(null);
+  protected readonly cargandoRecomendaciones = signal(false);
+  protected readonly errorRecomendaciones = signal('');
 
   // Modal crear / editar
   protected readonly modalFormAbierto = signal(false);
@@ -188,6 +194,7 @@ export class ClientRequestsComponent implements OnInit {
   ngOnInit(): void {
     this.cargarCatalogos();
     this.cargarSolicitudes();
+    this.cargarRecomendaciones();
   }
 
   protected cargarCatalogos(): void {
@@ -197,7 +204,7 @@ export class ClientRequestsComponent implements OnInit {
         this.zonas.set(res.zonas);
       },
       error: () => {
-        // El error principal se mostrará al intentar publicar si falló el catálogo.
+        // El error principal se mostrarÃ¡ al intentar publicar si fallÃ³ el catÃ¡logo.
       },
     });
   }
@@ -215,6 +222,24 @@ export class ClientRequestsComponent implements OnInit {
         this.cargando.set(false);
         this.errorCarga.set(
           mensajeDeError(err, 'No se pudieron cargar tus solicitudes.'),
+        );
+      },
+    });
+  }
+
+  protected cargarRecomendaciones(): void {
+    this.cargandoRecomendaciones.set(true);
+    this.errorRecomendaciones.set('');
+
+    this.requestsService.obtenerRecomendaciones().subscribe({
+      next: (data) => {
+        this.recomendaciones.set(data);
+        this.cargandoRecomendaciones.set(false);
+      },
+      error: (err: unknown) => {
+        this.cargandoRecomendaciones.set(false);
+        this.errorRecomendaciones.set(
+          mensajeDeError(err, 'No se pudieron cargar las recomendaciones personalizadas.'),
         );
       },
     });
@@ -286,7 +311,7 @@ export class ClientRequestsComponent implements OnInit {
 
     if (this.fotosAdjuntas().length >= 5) {
       this.errorForm.set(
-        'Puedes adjuntar como máximo 5 fotografías por solicitud.',
+        'Puedes adjuntar como mÃ¡ximo 5 fotografÃ­as por solicitud.',
       );
       return;
     }
@@ -309,7 +334,7 @@ export class ClientRequestsComponent implements OnInit {
       error: (err: unknown) => {
         this.subiendoFoto.set(false);
         this.errorForm.set(
-          mensajeDeError(err, 'No se pudo subir la fotografía.'),
+          mensajeDeError(err, 'No se pudo subir la fotografÃ­a.'),
         );
       },
     });
@@ -372,6 +397,7 @@ export class ClientRequestsComponent implements OnInit {
             );
 
             this.cargarSolicitudes();
+            this.cargarRecomendaciones();
             this.notificationsService.refrescarContador();
           },
           error: (err: unknown) => {
@@ -406,6 +432,7 @@ export class ClientRequestsComponent implements OnInit {
           );
 
           this.cargarSolicitudes();
+          this.cargarRecomendaciones();
           this.notificationsService.refrescarContador();
         },
         error: (err: unknown) => {
@@ -529,14 +556,15 @@ export class ClientRequestsComponent implements OnInit {
           this.incrementoRespondiendo.set(null);
           this.mensajeExito.set(
             decision === 'APROBADO'
-              ? 'Incremento aprobado. El precio de la cotización y del servicio fue actualizado.'
-              : 'Incremento rechazado. El precio no se modificó.',
+              ? 'Incremento aprobado. El precio de la cotizaciÃ³n y del servicio fue actualizado.'
+              : 'Incremento rechazado. El precio no se modificÃ³.',
           );
           const idSolicitud = this.detalleAbierto()?.idSolicitud;
           if (idSolicitud) {
             this.cargarCotizaciones(idSolicitud);
           }
           this.cargarSolicitudes();
+          this.cargarRecomendaciones();
           this.notificationsService.refrescarContador();
         },
         error: (err: unknown) => {
@@ -548,7 +576,7 @@ export class ClientRequestsComponent implements OnInit {
       });
   }
 
-  // Aceptar o rechazar cotización
+  // Aceptar o rechazar cotizaciÃ³n
   protected cargarVisitas(idSolicitud: string): void {
     this.cargandoVisitas.set(true);
     this.errorVisitas.set('');
@@ -627,12 +655,12 @@ export class ClientRequestsComponent implements OnInit {
         this.guardandoReprogramacion.set(false);
         this.reprogramandoVisitaId.set(null);
         this.reprogramForm.reset({ fechaPropuesta: '', horaInicioPropuesta: '', horaFinPropuesta: '', motivo: '' });
-        this.mensajeExito.set('Solicitud de reprogramación enviada. La contraparte debe aceptarla.');
+        this.mensajeExito.set('Solicitud de reprogramaciÃ³n enviada. La contraparte debe aceptarla.');
         const idSolicitud = this.detalleAbierto()?.idSolicitud;
         if (idSolicitud) this.cargarVisitas(idSolicitud);
         this.notificationsService.refrescarContador();
       },
-      error: (err: unknown) => { this.guardandoReprogramacion.set(false); this.errorVisitas.set(mensajeDeError(err, 'No se pudo solicitar la reprogramación.')); },
+      error: (err: unknown) => { this.guardandoReprogramacion.set(false); this.errorVisitas.set(mensajeDeError(err, 'No se pudo solicitar la reprogramaciÃ³n.')); },
     });
   }
 
@@ -643,12 +671,12 @@ export class ClientRequestsComponent implements OnInit {
     this.visitsService.responderReprogramacion(visita.idVisita, rep.idReprogramacion, { decision }).subscribe({
       next: (res) => {
         this.respuestaReprogramacionId.set(null);
-        this.mensajeExito.set(res.estado === 'ACEPTADA' ? 'Reprogramación aceptada. La visita fue actualizada.' : 'La propuesta de reprogramación fue rechazada.');
+        this.mensajeExito.set(res.estado === 'ACEPTADA' ? 'ReprogramaciÃ³n aceptada. La visita fue actualizada.' : 'La propuesta de reprogramaciÃ³n fue rechazada.');
         const idSolicitud = this.detalleAbierto()?.idSolicitud;
         if (idSolicitud) this.cargarVisitas(idSolicitud);
         this.notificationsService.refrescarContador();
       },
-      error: (err: unknown) => { this.respuestaReprogramacionId.set(null); this.errorVisitas.set(mensajeDeError(err, 'No se pudo responder la reprogramación.')); },
+      error: (err: unknown) => { this.respuestaReprogramacionId.set(null); this.errorVisitas.set(mensajeDeError(err, 'No se pudo responder la reprogramaciÃ³n.')); },
     });
   }
 
@@ -659,12 +687,12 @@ export class ClientRequestsComponent implements OnInit {
     this.visitsService.cancelarReprogramacion(visita.idVisita, rep.idReprogramacion).subscribe({
       next: () => {
         this.respuestaReprogramacionId.set(null);
-        this.mensajeExito.set('Propuesta de reprogramación cancelada.');
+        this.mensajeExito.set('Propuesta de reprogramaciÃ³n cancelada.');
         const idSolicitud = this.detalleAbierto()?.idSolicitud;
         if (idSolicitud) this.cargarVisitas(idSolicitud);
         this.notificationsService.refrescarContador();
       },
-      error: (err: unknown) => { this.respuestaReprogramacionId.set(null); this.errorVisitas.set(mensajeDeError(err, 'No se pudo cancelar la reprogramación.')); },
+      error: (err: unknown) => { this.respuestaReprogramacionId.set(null); this.errorVisitas.set(mensajeDeError(err, 'No se pudo cancelar la reprogramaciÃ³n.')); },
     });
   }
 
@@ -710,11 +738,12 @@ export class ClientRequestsComponent implements OnInit {
 
           this.mensajeExito.set(
             decision === 'ACEPTADA'
-              ? 'Cotización aceptada correctamente.'
-              : 'Cotización rechazada correctamente.',
+              ? 'CotizaciÃ³n aceptada correctamente.'
+              : 'CotizaciÃ³n rechazada correctamente.',
           );
 
           this.cargarSolicitudes();
+          this.cargarRecomendaciones();
           this.notificationsService.refrescarContador();
         },
         error: (err: unknown) => {
@@ -722,7 +751,7 @@ export class ClientRequestsComponent implements OnInit {
           this.errorCotizaciones.set(
             mensajeDeError(
               err,
-              'No se pudo registrar tu decisión.',
+              'No se pudo registrar tu decisiÃ³n.',
             ),
           );
         },
@@ -764,10 +793,11 @@ export class ClientRequestsComponent implements OnInit {
           this.solicitudACancelar.set(null);
 
           this.mensajeExito.set(
-            `${res.mensaje} (#${res.solicitud.referencia}). Se registró en el historial.`,
+            `${res.mensaje} (#${res.solicitud.referencia}). Se registrÃ³ en el historial.`,
           );
 
           this.cargarSolicitudes();
+          this.cargarRecomendaciones();
           this.notificationsService.refrescarContador();
         },
         error: (err: unknown) => {
@@ -814,13 +844,13 @@ export class ClientRequestsComponent implements OnInit {
   protected etiquetaEstado(estado: string): string {
     const mapa: Record<string, string> = {
       ACTIVA: 'Activa',
-      PRIORIDAD_REDUCIDA: 'Prioridad reducida (3+ días)',
-      EN_COTIZACION: 'En cotización',
+      PRIORIDAD_REDUCIDA: 'Prioridad reducida (3+ dÃ­as)',
+      EN_COTIZACION: 'En cotizaciÃ³n',
       PROGRAMADA: 'Programada',
       CONTRATADA: 'Contratada',
       COMPLETADA: 'Completada',
       CANCELADA: 'Cancelada',
-      VENCIDA: 'Vencida (30 días)',
+      VENCIDA: 'Vencida (30 dÃ­as)',
     };
 
     return mapa[estado] ?? estado;
@@ -855,8 +885,8 @@ export class ClientRequestsComponent implements OnInit {
       SOLICITUD_MODIFICADA: 'Solicitud modificada',
       SOLICITUD_CANCELADA: 'Solicitud cancelada',
       PRIORIDAD_REDUCIDA_3_DIAS:
-        'Prioridad reducida (3 días sin respuesta)',
-      SOLICITUD_VENCIDA: 'Solicitud vencida (30 días)',
+        'Prioridad reducida (3 dÃ­as sin respuesta)',
+      SOLICITUD_VENCIDA: 'Solicitud vencida (30 dÃ­as)',
     };
 
     return mapa[tipo] ?? tipo;

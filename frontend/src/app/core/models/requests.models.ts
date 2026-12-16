@@ -143,3 +143,25 @@ export interface NotificacionesResponse {
   notificaciones: NotificacionItem[];
   totalNoLeidas: number;
 }
+
+export interface ServicioRecomendado {
+  idServicioTrabajador: string;
+  nombreServicio: string;
+  descripcion: string | null;
+  precioEstimado: number;
+  categoria: { idCategoria: number; nombre: string };
+  trabajador: { idPerfil: string; nombres: string; apellidos: string };
+}
+
+export interface RecomendacionesClienteResponse {
+  clienteId: string;
+  totalSolicitudesAnalizadas: number;
+  categoriaPrincipal: {
+    idCategoria: number;
+    nombre: string;
+    totalSolicitudes: number;
+  } | null;
+  criterioEmpate: string;
+  recomendaciones: ServicioRecomendado[];
+  mensaje: string | null;
+}
