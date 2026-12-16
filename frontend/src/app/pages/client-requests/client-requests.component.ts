@@ -8,6 +8,7 @@ import {
   FotografiaSolicitudPayload,
   HistoryPaginatedResponse,
   HistoryQueryParams,
+  RecomendacionesClienteResponse,
   SolicitudServicioDetalle,
   SolicitudServicioItem,
   WhatsappLinkResponse,
@@ -55,6 +56,11 @@ export class ClientRequestsComponent implements OnInit, OnDestroy {
   protected readonly cargando = signal(false);
   protected readonly errorCarga = signal('');
   protected readonly mensajeExito = signal('');
+
+  // Recomendaciones personalizadas (Examen)
+  protected readonly recomendaciones = signal<RecomendacionesClienteResponse | null>(null);
+  protected readonly cargandoRecomendaciones = signal(false);
+  protected readonly errorRecomendaciones = signal('');
 
   // Modal crear / editar
   protected readonly modalFormAbierto = signal(false);
@@ -218,6 +224,7 @@ export class ClientRequestsComponent implements OnInit, OnDestroy {
 ngOnInit(): void {
   this.cargarCatalogos();
   this.cargarSolicitudes();
+  this.cargarRecomendaciones();
 
   this.reloj = setInterval(() => {
     this.ahora.set(Date.now());
@@ -284,6 +291,24 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
         this.cargando.set(false);
         this.errorCarga.set(
           mensajeDeError(err, 'No se pudieron cargar tus solicitudes.'),
+        );
+      },
+    });
+  }
+
+  protected cargarRecomendaciones(): void {
+    this.cargandoRecomendaciones.set(true);
+    this.errorRecomendaciones.set('');
+
+    this.requestsService.obtenerRecomendaciones().subscribe({
+      next: (data) => {
+        this.recomendaciones.set(data);
+        this.cargandoRecomendaciones.set(false);
+      },
+      error: (err: unknown) => {
+        this.cargandoRecomendaciones.set(false);
+        this.errorRecomendaciones.set(
+          mensajeDeError(err, 'No se pudieron cargar las recomendaciones personalizadas.'),
         );
       },
     });
@@ -441,6 +466,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
             );
 
             this.cargarSolicitudes();
+            this.cargarRecomendaciones();
             this.notificationsService.refrescarContador();
           },
           error: (err: unknown) => {
@@ -475,6 +501,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
           );
 
           this.cargarSolicitudes();
+          this.cargarRecomendaciones();
           this.notificationsService.refrescarContador();
         },
         error: (err: unknown) => {
@@ -631,6 +658,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
             this.cargarCotizaciones(idSolicitud);
           }
           this.cargarSolicitudes();
+          this.cargarRecomendaciones();
           this.notificationsService.refrescarContador();
         },
         error: (err: unknown) => {
@@ -809,6 +837,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
           );
 
           this.cargarSolicitudes();
+          this.cargarRecomendaciones();
           this.notificationsService.refrescarContador();
         },
         error: (err: unknown) => {
@@ -970,6 +999,7 @@ protected tiempoRestante(cotizacion: CotizacionItem): string {
           );
 
           this.cargarSolicitudes();
+          this.cargarRecomendaciones();
           this.notificationsService.refrescarContador();
         },
         error: (err: unknown) => {

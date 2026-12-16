@@ -16,6 +16,7 @@ import {
   TIPO_EVENTO_HISTORIAL,
 } from '../common/constants/historial-eventos';
 import { Rol } from '../common/enums/rol.enum';
+import { EstadoUsuario } from '../common/enums/estado-usuario.enum';
 import { construirEventoHistorial } from '../common/utils/historial-solicitud.util';
 import { CategoriaServicio } from '../entities/categoria-servicio.entity';
 import { Cotizacion } from '../entities/cotizacion.entity';
@@ -23,6 +24,7 @@ import { FotografiaSolicitud } from '../entities/fotografia-solicitud.entity';
 import { HistorialSolicitud } from '../entities/historial-solicitud.entity';
 import { PerfilTrabajador } from '../entities/perfil-trabajador.entity';
 import { ServicioProgramado } from '../entities/servicio-programado.entity';
+import { ServicioTrabajador } from '../entities/servicio-trabajador.entity';
 import { SolicitudServicio } from '../entities/solicitud-servicio.entity';
 import { Usuario } from '../entities/usuario.entity';
 import { Zona } from '../entities/zona.entity';
@@ -141,6 +143,28 @@ export interface WhatsappLinkRespuesta {
   canalExterno: true;
 }
 
+export interface ServicioRecomendadoRespuesta {
+  idServicioTrabajador: string;
+  nombreServicio: string;
+  descripcion: string | null;
+  precioEstimado: number;
+  categoria: { idCategoria: number; nombre: string };
+  trabajador: { idPerfil: string; nombres: string; apellidos: string };
+}
+
+export interface RecomendacionesClienteRespuesta {
+  clienteId: string;
+  totalSolicitudesAnalizadas: number;
+  categoriaPrincipal: {
+    idCategoria: number;
+    nombre: string;
+    totalSolicitudes: number;
+  } | null;
+  criterioEmpate: string;
+  recomendaciones: ServicioRecomendadoRespuesta[];
+  mensaje: string | null;
+
+}
 export interface SolicitudProximaVencerRespuesta {
   idSolicitud: string;
   referencia: string;
@@ -191,6 +215,8 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
     private readonly perfilRepository: Repository<PerfilTrabajador>,
     @InjectRepository(ServicioProgramado)
     private readonly programacionRepository: Repository<ServicioProgramado>,
+    @InjectRepository(ServicioTrabajador)
+    private readonly servicioTrabajadorRepository: Repository<ServicioTrabajador>,
     @InjectRepository(HistorialSolicitud)
     private readonly historialRepository: Repository<HistorialSolicitud>,
     @InjectRepository(Cotizacion)
@@ -1265,6 +1291,128 @@ export class RequestsService implements OnModuleInit, OnModuleDestroy {
       pasadasAPrioridadReducida,
       pasadasAVencida,
       fechaEvaluacion: ahora.toISOString(),
+    };
+  }
+
+  /**
+   * Recomendaciones personalizadas (Examen): determina la categoría más solicitada
+   * por el cliente autenticado a partir de su historial real y devuelve hasta 3
+   * servicios disponibles de esa categoría.
+   *
+   * Criterio de historial (documentado):
+   * - Se consideran TODAS las solicitudes del cliente (cualquier estado), porque el
+   *   historial de interés/contratación incluye también solicitudes completadas,
+   *   contratadas, programadas, canceladas o vencidas; no solo las abiertas.
+   * - Se excluyen solicitudes sin categoría (id_categoria NULL) porque no aportan
+   *   señal para recomendar por categoría.
+   * - Empate: 1) mayor cantidad de solicitudes; 2) categoría solicitada más
+   *   recientemente (MAX fecha_publicacion); 3) menor id_categoria (desempate estable).
+   *
+   * Criterio de "servicio disponible" (documentado, basado en reglas reales del sistema):
+   * - El sistema NO tiene un flag de disponibilidad por servicio ofertado.
+   * - Se considera disponible un servicio de un perfil APROBADO (regla usada por
+   *   perfiles públicos / operación de trabajadores) cuyo usuario esté ACTIVO.
+   * - No se asume disponibilidad horaria (agenda) porque depende de fecha/hora.
+   */
+  async obtenerRecomendaciones(
+    usuario: Usuario,
+  ): Promise<RecomendacionesClienteRespuesta> {
+    const criterioEmpate =
+      'Mayor cantidad de solicitudes del cliente; en empate, la categoría con solicitud más reciente (MAX fecha_publicacion); si persiste, menor idCategoria.';
+
+    const filas = await this.solicitudRepository
+      .createQueryBuilder('s')
+      .innerJoin('s.cliente', 'cliente')
+      .innerJoin('s.categoria', 'c')
+      .select('c.idCategoria', 'idCategoria')
+      .addSelect('c.nombre', 'nombre')
+      .addSelect('COUNT(s.idSolicitud)', 'totalSolicitudes')
+      .addSelect('MAX(s.fechaPublicacion)', 'ultimaSolicitud')
+      .where('cliente.idUsuario = :idCliente', { idCliente: usuario.idUsuario })
+      .groupBy('c.idCategoria')
+      .addGroupBy('c.nombre')
+      .orderBy('COUNT(s.idSolicitud)', 'DESC')
+      .addOrderBy('MAX(s.fechaPublicacion)', 'DESC')
+      .addOrderBy('c.idCategoria', 'ASC')
+      .getRawMany<{
+        idCategoria: string | number;
+        nombre: string;
+        totalSolicitudes: string;
+        ultimaSolicitud: string;
+      }>();
+
+    const totalSolicitudesAnalizadas = filas.reduce(
+      (acum, fila) => acum + Number(fila.totalSolicitudes),
+      0,
+    );
+
+    if (filas.length === 0) {
+      return {
+        clienteId: usuario.idUsuario,
+        totalSolicitudesAnalizadas,
+        categoriaPrincipal: null,
+        criterioEmpate,
+        recomendaciones: [],
+        mensaje:
+          'Todavía no existen suficientes datos para generar recomendaciones personalizadas.',
+      };
+    }
+
+    const principal = filas[0];
+    const idCategoriaPrincipal = Number(principal.idCategoria);
+    const categoriaPrincipal = {
+      idCategoria: idCategoriaPrincipal,
+      nombre: principal.nombre,
+      totalSolicitudes: Number(principal.totalSolicitudes),
+    };
+
+    const servicios = await this.servicioTrabajadorRepository
+      .createQueryBuilder('st')
+      .innerJoinAndSelect('st.categoria', 'categoria')
+      .innerJoinAndSelect('st.perfil', 'perfil')
+      .innerJoinAndSelect('perfil.usuario', 'trabajador')
+      .where('categoria.idCategoria = :idCategoria', {
+        idCategoria: idCategoriaPrincipal,
+      })
+      .andWhere('perfil.estadoValidacion = :estadoPerfil', {
+        estadoPerfil: 'APROBADO',
+      })
+      .andWhere('trabajador.estado = :estadoUsuario', {
+        estadoUsuario: EstadoUsuario.ACTIVO,
+      })
+      .orderBy('st.nombreServicio', 'ASC')
+      .addOrderBy('st.idServicioTrabajador', 'ASC')
+      .take(3)
+      .getMany();
+
+    const recomendaciones: ServicioRecomendadoRespuesta[] = servicios.map(
+      (servicio) => ({
+        idServicioTrabajador: servicio.idServicioTrabajador,
+        nombreServicio: servicio.nombreServicio,
+        descripcion: servicio.descripcion,
+        precioEstimado: Number(servicio.precioEstimado),
+        categoria: {
+          idCategoria: servicio.categoria.idCategoria,
+          nombre: servicio.categoria.nombre,
+        },
+        trabajador: {
+          idPerfil: servicio.perfil.idPerfil,
+          nombres: servicio.perfil.usuario.nombres,
+          apellidos: servicio.perfil.usuario.apellidos,
+        },
+      }),
+    );
+
+    return {
+      clienteId: usuario.idUsuario,
+      totalSolicitudesAnalizadas,
+      categoriaPrincipal,
+      criterioEmpate,
+      recomendaciones,
+      mensaje:
+        recomendaciones.length === 0
+          ? `No hay servicios disponibles en tu categoría más solicitada (${categoriaPrincipal.nombre}) por el momento.`
+          : null,
     };
   }
 
