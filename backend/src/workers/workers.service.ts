@@ -28,6 +28,7 @@ import { ProgramarServicioDto } from './dto/programar-servicio.dto';
 import { finEfectivoParaSolape } from '../visits/visits.utils';
 import { Usuario } from '../entities/usuario.entity';
 import { NotificationsService } from '../notifications/notifications.service';
+import { calcularMetricasTiempoRespuesta } from './workers-response-time.util';
 
 const RELACIONES_PERFIL = {
   usuario: true,
@@ -172,6 +173,40 @@ export class WorkersService {
     );
 
     return this.mapearPerfilPropio(resultado);
+  }
+
+  async obtenerTiempoPromedioRespuesta(idUsuario: string) {
+    const perfil = await this.dataSource
+      .getRepository(PerfilTrabajador)
+      .findOne({
+        where: { usuario: { idUsuario } },
+      });
+
+    if (!perfil) {
+      throw new NotFoundException('No se encontró el perfil de trabajador');
+    }
+
+    const cotizaciones = await this.dataSource
+      .getRepository(Cotizacion)
+      .find({
+        where: { perfil: { idPerfil: perfil.idPerfil } },
+        relations: { solicitud: true },
+        order: { fechaEnvio: 'ASC' },
+      });
+
+    const metricas = calcularMetricasTiempoRespuesta(
+      cotizaciones.map((cotizacion) => ({
+        idSolicitud: cotizacion.solicitud?.idSolicitud ?? '',
+        fechaPublicacion: cotizacion.solicitud?.fechaPublicacion,
+        fechaEnvio: cotizacion.fechaEnvio,
+      })),
+    );
+
+    return {
+      idPerfil: perfil.idPerfil,
+      ...metricas,
+      totalCotizacionesEnviadas: cotizaciones.length,
+    };
   }
 
   async obtenerPerfilPublico(idPerfil: string) {

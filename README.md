@@ -266,6 +266,7 @@ Todos los endpoints llevan el prefijo `/api` y requieren `Authorization: Bearer 
 - `PATCH /api/workers/admin/:idPerfil/validation` — Aprobar o rechazar perfil (`ADMIN`, `SUPERADMIN`).
 - `POST /api/workers/me/availability` | `GET /api/workers/me/availability` — Configurar y consultar disponibilidad semanal (`TRABAJADOR`).
 - `POST /api/workers/me/schedule` | `GET /api/workers/me/schedule` — Programar servicio desde cotización aceptada y consultar agenda (`TRABAJADOR`).
+- `GET /api/workers/me/response-time` — Tiempo promedio de respuesta del trabajador: promedio entre `solicitudes_servicio.fecha_publicacion` y `cotizaciones.fecha_envio` (primera cotización por solicitud), con cantidad de solicitudes respondidas, mínimos, máximos y estado sin información (`TRABAJADOR`).
 
 ### Solicitudes de Servicio (`/api/requests`)
 - `GET /api/requests/catalogs` — Categorías y zonas disponibles.
