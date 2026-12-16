@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -42,6 +42,7 @@ export class UpdateSolicitudDto {
       'Se actualizó la descripción: además de la fuga en la cocina, necesito revisar un grifo del baño.',
   })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'La descripción debe ser texto' })
   @MinLength(10, {
     message: 'Describe el trabajo requerido con al menos 10 caracteres',
@@ -56,6 +57,7 @@ export class UpdateSolicitudDto {
     example: 'Barrio Queru Queru, zona norte',
   })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'La ubicación general debe ser texto' })
   @MinLength(3, {
     message: 'Indica una ubicación general de al menos 3 caracteres',

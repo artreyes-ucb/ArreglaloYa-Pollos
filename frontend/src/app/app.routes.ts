@@ -51,6 +51,15 @@ export const routes: Routes = [
       ),
   },
   {
+  path: 'worker-profile',
+  title: 'Mi perfil profesional · Arréglalo Ya',
+  canActivate: [authGuard, workerGuard],
+  loadComponent: () =>
+    import('./pages/worker-profile/worker-profile.component').then(
+      (m) => m.WorkerProfileComponent,
+    ),
+  },
+  {
     path: 'worker-agenda',
     title: 'Mi disponibilidad y agenda · Arréglalo Ya',
     canActivate: [authGuard, workerGuard],

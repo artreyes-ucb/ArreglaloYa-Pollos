@@ -1,11 +1,13 @@
 
 import { DatePipe } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, OnDestroy, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import {
   CategoriaServicioItem,
   FotografiaSolicitudPayload,
+  HistoryPaginatedResponse,
+  HistoryQueryParams,
   RecomendacionesClienteResponse,
   SolicitudServicioDetalle,
   SolicitudServicioItem,
@@ -34,9 +36,11 @@ import { mensajeDeError } from '../../core/utils/http-error.util';
   templateUrl: './client-requests.component.html',
   styleUrl: './client-requests.component.css',
 })
-export class ClientRequestsComponent implements OnInit {
+export class ClientRequestsComponent implements OnInit, OnDestroy {
   private readonly fb = inject(FormBuilder);
 
+  protected readonly ahora = signal(Date.now());
+  private reloj: ReturnType<typeof setInterval> | undefined;
   protected readonly requestsService = inject(RequestsService);
   private readonly notificationsService = inject(NotificationsService);
   private readonly quotationsService = inject(QuotationsService);
@@ -69,6 +73,21 @@ export class ClientRequestsComponent implements OnInit {
   // Modal detalle e historial
   protected readonly detalleAbierto = signal<SolicitudServicioDetalle | null>(null);
   protected readonly cargandoDetalle = signal(false);
+
+  // Historial avanzado
+  protected readonly historial = signal<HistoryPaginatedResponse>({
+    data: [],
+    meta: {
+      total: 0,
+      page: 1,
+      limit: 10,
+      totalPages: 0,
+      order: 'DESC',
+      filtrosDisponibles: { tiposEvento: [], actores: [] },
+    },
+  });
+  protected readonly cargandoHistorial = signal(false);
+  protected readonly filtros = signal<HistoryQueryParams>({});
 
   // Cotizaciones recibidas
   protected readonly cotizaciones = signal<CotizacionItem[]>([]);
@@ -130,7 +149,12 @@ export class ClientRequestsComponent implements OnInit {
   protected readonly cargandoWhatsapp = signal(false);
   protected readonly errorWhatsapp = signal('');
 
-  protected readonly hoyIso = new Date().toISOString().slice(0, 10);
+  protected readonly hoyIso = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/La_Paz',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 
   protected readonly formulario = this.fb.nonNullable.group({
     idCategoria: [0, [Validators.required, Validators.min(1)]],
@@ -188,14 +212,59 @@ export class ClientRequestsComponent implements OnInit {
       return this.solicitudes();
     }
 
+    if (filtro === 'PROGRAMADA') {
+      return this.solicitudes().filter(
+        (s) => s.estado === 'PROGRAMADA' || s.estado === 'CONTRATADA',
+      );
+    }
+
     return this.solicitudes().filter((s) => s.estado === filtro);
   });
 
-  ngOnInit(): void {
-    this.cargarCatalogos();
-    this.cargarSolicitudes();
-    this.cargarRecomendaciones();
+ngOnInit(): void {
+  this.cargarCatalogos();
+  this.cargarSolicitudes();
+  this.cargarRecomendaciones();
+
+  this.reloj = setInterval(() => {
+    this.ahora.set(Date.now());
+  }, 1000);
+}
+
+ngOnDestroy(): void {
+  if (this.reloj) {
+    clearInterval(this.reloj);
   }
+}
+  
+protected cotizacionVencida(cotizacion: CotizacionItem): boolean {
+  if (!cotizacion.fechaVencimiento) {
+    return false;
+  }
+
+  return new Date(cotizacion.fechaVencimiento).getTime() <= this.ahora();
+}
+
+protected tiempoRestante(cotizacion: CotizacionItem): string {
+  if (!cotizacion.fechaVencimiento) {
+    return 'Sin fecha de vencimiento';
+  }
+
+  const diferencia =
+    new Date(cotizacion.fechaVencimiento).getTime() - this.ahora();
+
+  if (diferencia <= 0) {
+    return 'Cotización vencida';
+  }
+
+  const segundos = Math.floor(diferencia / 1000);
+  const dias = Math.floor(segundos / 86400);
+  const horas = Math.floor((segundos % 86400) / 3600);
+  const minutos = Math.floor((segundos % 3600) / 60);
+  const restantes = segundos % 60;
+
+  return `${dias}d ${horas}h ${minutos}m ${restantes}s`;
+}
 
   protected cargarCatalogos(): void {
     this.requestsService.obtenerCatalogos().subscribe({
@@ -453,6 +522,18 @@ export class ClientRequestsComponent implements OnInit {
     this.errorIncrementos.set('');
     this.visitas.set([]);
     this.errorVisitas.set('');
+    this.historial.set({
+      data: [],
+      meta: {
+        total: 0,
+        page: 1,
+        limit: 10,
+        totalPages: 0,
+        order: 'DESC',
+        filtrosDisponibles: { tiposEvento: [], actores: [] },
+      },
+    });
+    this.filtros.set({});
     this.visitaForm.reset({ idPerfil: '', fechaPropuesta: '', horaPropuesta: '', resultado: '' });
 
     this.requestsService.obtenerDetalle(solicitud.idSolicitud).subscribe({
@@ -461,6 +542,7 @@ export class ClientRequestsComponent implements OnInit {
         this.cargandoDetalle.set(false);
         this.cargarCotizaciones(detalle.idSolicitud);
         this.cargarVisitas(detalle.idSolicitud);
+        this.cargarHistorial(detalle.idSolicitud);
       },
       error: (err: unknown) => {
         this.cargandoDetalle.set(false);
@@ -482,6 +564,18 @@ export class ClientRequestsComponent implements OnInit {
     this.errorIncrementos.set('');
     this.visitas.set([]);
     this.errorVisitas.set('');
+    this.historial.set({
+      data: [],
+      meta: {
+        total: 0,
+        page: 1,
+        limit: 10,
+        totalPages: 0,
+        order: 'DESC',
+        filtrosDisponibles: { tiposEvento: [], actores: [] },
+      },
+    });
+    this.filtros.set({});
   }
 
   // Consultar cotizaciones recibidas
@@ -773,6 +867,114 @@ export class ClientRequestsComponent implements OnInit {
     this.solicitudACancelar.set(null);
   }
 
+  // Historial avanzado
+  protected cargarHistorial(idSolicitud: string): void {
+    this.cargandoHistorial.set(true);
+    const params = this.filtros();
+
+    this.requestsService.obtenerHistorial(idSolicitud, params).subscribe({
+      next: (res) => {
+        this.historial.set(res);
+        this.cargandoHistorial.set(false);
+      },
+      error: (err: unknown) => {
+        this.cargandoHistorial.set(false);
+        console.error('Error cargando historial:', err);
+        this.historial.set({
+          data: [],
+          meta: {
+            total: 0,
+            page: params.page ?? 1,
+            limit: params.limit ?? 10,
+            totalPages: 0,
+            order: (params.order ?? 'DESC') as 'ASC' | 'DESC',
+            filtrosDisponibles: { tiposEvento: [], actores: [] },
+          },
+        });
+      },
+    });
+  }
+
+  protected onFilterChange(
+    clave: keyof HistoryQueryParams,
+    evento: Event | string,
+  ): void {
+    let valor: unknown;
+
+    if (typeof evento === 'string') {
+      valor = evento;
+    } else {
+      const target = evento.target as HTMLSelectElement | HTMLInputElement;
+      valor = target.value;
+    }
+
+    this.filtros.update((actuales) => {
+      const nuevas: HistoryQueryParams = { ...actuales };
+
+      switch (clave) {
+        case 'tipoEvento':
+        case 'estado':
+        case 'actor':
+        case 'fechaDesde':
+        case 'fechaHasta':
+          if (valor === '') {
+            delete nuevas[clave];
+          } else {
+            nuevas[clave] = valor as string;
+          }
+          break;
+        case 'order':
+          nuevas.order = (valor as 'ASC' | 'DESC') ?? 'DESC';
+          break;
+        case 'page':
+        case 'limit':
+          nuevas[clave] = valor ? Number(valor) : undefined;
+          break;
+      }
+
+      return nuevas;
+    });
+
+    const detalle = this.detalleAbierto();
+    if (detalle) {
+      this.cargarHistorial(detalle.idSolicitud);
+    }
+  }
+
+  protected limpiarFiltros(): void {
+    this.filtros.set({});
+    const detalle = this.detalleAbierto();
+    if (detalle) {
+      this.cargarHistorial(detalle.idSolicitud);
+    }
+  }
+
+  protected esFiltrosPorDefecto(): boolean {
+    const f = this.filtros();
+    return (
+      !f.tipoEvento &&
+      !f.estado &&
+      !f.actor &&
+      !f.fechaDesde &&
+      !f.fechaHasta &&
+      f.order === 'DESC' &&
+      (f.page ?? 1) === 1 &&
+      (f.limit ?? 10) === 10
+    );
+  }
+
+  protected cambiarPagina(nuevaPage: number): void {
+    if (nuevaPage <= 0) return;
+    this.filtros.update((actuales) => ({
+      ...actuales,
+      page: nuevaPage,
+    }));
+    const detalle = this.detalleAbierto();
+    if (detalle) {
+      this.cargarHistorial(detalle.idSolicitud);
+    }
+  }
+
   protected confirmarCancelacion(): void {
     const objetivo = this.solicitudACancelar();
 
@@ -885,8 +1087,22 @@ export class ClientRequestsComponent implements OnInit {
       SOLICITUD_MODIFICADA: 'Solicitud modificada',
       SOLICITUD_CANCELADA: 'Solicitud cancelada',
       PRIORIDAD_REDUCIDA_3_DIAS:
-        'Prioridad reducida (3 dÃ­as sin respuesta)',
-      SOLICITUD_VENCIDA: 'Solicitud vencida (30 dÃ­as)',
+        'Prioridad reducida (3 días sin respuesta)',
+      SOLICITUD_VENCIDA: 'Solicitud vencida (30 días)',
+      COTIZACION_ENVIADA: 'Cotización recibida',
+      COTIZACION_ACEPTADA: 'Cotización aceptada',
+      COTIZACION_RECHAZADA: 'Cotización rechazada',
+      SOLICITUD_CONTRATADA: 'Solicitud contratada',
+      SOLICITUD_PROGRAMADA: 'Servicio programado en agenda',
+      VISITA_PREVIA_SOLICITADA: 'Visita previa solicitada',
+      VISITA_PREVIA_ACEPTADA: 'Visita previa aceptada',
+      VISITA_PREVIA_RECHAZADA: 'Visita previa rechazada',
+      VISITA_PREVIA_CANCELADA: 'Visita previa cancelada',
+      VISITA_PREVIA_REALIZADA: 'Visita previa realizada',
+      VISITA_PREVIA_NO_REALIZADA: 'Visita previa no realizada',
+      INCREMENTO_COTIZACION_SOLICITADO: 'Incremento de precio solicitado',
+      INCREMENTO_COTIZACION_APROBADO: 'Incremento de precio aprobado',
+      INCREMENTO_COTIZACION_RECHAZADO: 'Incremento de precio rechazado',
     };
 
     return mapa[tipo] ?? tipo;

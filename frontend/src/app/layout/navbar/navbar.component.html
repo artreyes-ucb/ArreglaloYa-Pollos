@@ -46,6 +46,13 @@
           </a>
         }
         @if (auth.usuario()?.rolActivo === 'TRABAJADOR') {
+          <a
+            routerLink="/worker-profile"
+            routerLinkActive="activo"
+            (click)="cerrarMenu()"
+          >
+            Mi perfil profesional
+          </a>
           <a routerLink="/worker-requests" routerLinkActive="activo" (click)="cerrarMenu()">
             Buscar solicitudes
           </a>

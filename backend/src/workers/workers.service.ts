@@ -1,3 +1,5 @@
+import { TIPO_EVENTO_HISTORIAL } from '../common/constants/historial-eventos';
+import { construirEventoHistorial } from '../common/utils/historial-solicitud.util';
 import { Cotizacion } from '../entities/cotizacion.entity';
 import { HistorialSolicitud } from '../entities/historial-solicitud.entity';
 import { Notificacion } from '../entities/notificacion.entity';
@@ -127,9 +129,9 @@ export class WorkersService {
             precioEstimado: item.precioEstimado.toFixed(2),
           }),
         );
-        if (nuevosServicios.length) {
-          await servicioRepository.save(nuevosServicios);
-        }
+        perfil.servicios = nuevosServicios.length
+         ? await servicioRepository.save(nuevosServicios)
+         : [];
       }
 
       if (dto.zonasIds !== undefined) {
@@ -249,6 +251,7 @@ export class WorkersService {
       idUsuario: perfil.usuario.idUsuario,
       descripcion: perfil.descripcion,
       anosExperiencia: perfil.anosExperiencia,
+      documentoIdentidad: perfil.documentoIdentidad,
       // Datos privados: solo se incluyen en la ruta /workers/me.
       datosBancarios: perfil.datosBancarios,
       estadoValidacion: perfil.estadoValidacion,
@@ -553,6 +556,14 @@ export class WorkersService {
         throw new NotFoundException('Solicitud no encontrada');
       }
 
+      const actor = await manager.getRepository(Usuario).findOne({
+        where: { idUsuario },
+      });
+
+      if (!actor) {
+        throw new NotFoundException('Usuario no encontrado');
+      }
+
       const cotizacionAceptada = await manager
         .getRepository(Cotizacion)
         .findOne({
@@ -579,19 +590,20 @@ export class WorkersService {
 
         await manager.getRepository(SolicitudServicio).save(solicitud);
 
-        const historialContratacion = manager.create(HistorialSolicitud, {
-          solicitud: {
+        const historialContratacion = manager.create(
+          HistorialSolicitud,
+          construirEventoHistorial({
             idSolicitud: solicitud.idSolicitud,
-          },
-          usuarioActor: { idUsuario },
-          tipoEvento: 'SOLICITUD_CONTRATADA',
-          estadoAnterior,
-          estadoNuevo: 'CONTRATADA',
-          detalle: {
-            idCotizacion: cotizacionAceptada.idCotizacion,
-            origen: 'regularizacion_programacion',
-          },
-        });
+            actor,
+            tipoEvento: TIPO_EVENTO_HISTORIAL.SOLICITUD_CONTRATADA,
+            estadoAnterior,
+            estadoNuevo: 'CONTRATADA',
+            detalle: {
+              idCotizacion: cotizacionAceptada.idCotizacion,
+              origen: 'regularizacion_programacion',
+            },
+          }),
+        );
 
         await manager.save(HistorialSolicitud, historialContratacion);
       }
@@ -748,19 +760,22 @@ export class WorkersService {
 
       await manager.save(
         HistorialSolicitud,
-        manager.create(HistorialSolicitud, {
-          solicitud: { idSolicitud: solicitud.idSolicitud },
-          usuarioActor: { idUsuario },
-          tipoEvento: 'SOLICITUD_PROGRAMADA',
-          estadoAnterior: estadoAnteriorProgramacion,
-          estadoNuevo: 'PROGRAMADA',
-          detalle: {
-            idProgramacion: guardado.idProgramacion,
-            fechaServicio: dto.fechaServicio,
-            horaInicio: dto.horaInicio,
-            horaFin: dto.horaFin,
-          },
-        }),
+        manager.create(
+          HistorialSolicitud,
+          construirEventoHistorial({
+            idSolicitud: solicitud.idSolicitud,
+            actor,
+            tipoEvento: TIPO_EVENTO_HISTORIAL.SOLICITUD_PROGRAMADA,
+            estadoAnterior: estadoAnteriorProgramacion,
+            estadoNuevo: 'PROGRAMADA',
+            detalle: {
+              idProgramacion: guardado.idProgramacion,
+              fechaServicio: dto.fechaServicio,
+              horaInicio: dto.horaInicio,
+              horaFin: dto.horaFin,
+            },
+          }),
+        ),
       );
 
       await manager.getRepository(Notificacion).save(
