@@ -47,6 +47,88 @@
     </article>
   </section>
 
+  <section class="recent-providers-section">
+    <header class="section-heading">
+      <div>
+        <span class="eyebrow">Comunidad verificada</span>
+        <h2>Prestadores más recientes</h2>
+      </div>
+      <div class="header-actions">
+        <label class="filter-toggle">
+          <input
+            type="checkbox"
+            [checked]="soloNuevos7Dias()"
+            (change)="soloNuevos7Dias.set($any($event.target).checked)"
+          />
+          Solo nuevos (últimos 7 días)
+        </label>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          (click)="cargarPrestadoresRecientes()"
+          [disabled]="cargandoPrestadores()"
+        >
+          Actualizar
+        </button>
+      </div>
+    </header>
+
+    @if (errorPrestadores()) {
+      <div class="alert alert-error">{{ errorPrestadores() }}</div>
+    } @else if (cargandoPrestadores()) {
+      <div class="loading-state">Cargando prestadores recientes...</div>
+    } @else if (prestadoresVisibles().length === 0) {
+      <div class="empty-state">
+        <h3>No hay prestadores recientes para mostrar</h3>
+        <p>
+          {{
+            soloNuevos7Dias()
+              ? 'No se registraron nuevos prestadores aprobados en los últimos 7 días.'
+              : 'Aún no existen prestadores aprobados disponibles.'
+          }}
+        </p>
+      </div>
+    } @else {
+      <div class="providers-grid">
+        @for (prestador of prestadoresVisibles(); track prestador.idPerfil) {
+          <article class="provider-card">
+            <div class="provider-card__top">
+              <div>
+                <h3>{{ prestador.nombres }} {{ prestador.apellidos }}</h3>
+                <small class="text-muted">{{ prestador.anosExperiencia }} año(s) de exp.</small>
+              </div>
+              @if (prestador.esNuevoPrestador) {
+                <span class="badge-new-provider">Nuevo prestador</span>
+              }
+            </div>
+
+            @if (prestador.descripcion) {
+              <p class="provider-card__desc">{{ prestador.descripcion }}</p>
+            }
+
+            <div class="provider-card__meta">
+              @if (prestador.especialidades.length > 0) {
+                <span class="category-label">{{ prestador.especialidades.join(' · ') }}</span>
+              }
+              @if (prestador.zonas.length > 0) {
+                <span class="zone-label">{{ prestador.zonas.join(', ') }}</span>
+              }
+            </div>
+
+            @if (prestador.fechaRegistro) {
+              <small class="provider-card__date">
+                Registrado: {{ prestador.fechaRegistro | date:'dd/MM/yyyy' }}
+                @if (prestador.esNuevoPrestador) {
+                  · <strong>hace {{ prestador.diasDesdeRegistro }} día(s)</strong>
+                }
+              </small>
+            }
+          </article>
+        }
+      </div>
+    }
+  </section>
+
   <nav class="filter-bar">
     <button type="button" (click)="seleccionarFiltro('')"
       [class.active]="filtroEstado() === ''">
@@ -520,7 +602,12 @@
                       </small>
                     }
                   </div>
-                  <span class="status-label">{{ cotizacion.estado }}</span>
+                  <div class="inline-stack">
+                    @if (cotizacion.trabajador?.esNuevoPrestador) {
+                      <span class="badge-new-provider">Nuevo prestador</span>
+                    }
+                    <span class="status-label">{{ cotizacion.estado }}</span>
+                  </div>npm test
                 </header>
 
                 @if (cotizacion.trabajador?.descripcion) {

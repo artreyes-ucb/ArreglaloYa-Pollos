@@ -236,26 +236,41 @@ export class QuotationsService {
       order: { fechaEnvio: 'DESC' },
     });
 
-    return cotizaciones.map((cotizacion) => ({
-      idCotizacion: cotizacion.idCotizacion,
-      idSolicitud,
-      precioManoObra: cotizacion.precioManoObra,
-      precioMateriales: cotizacion.precioMateriales,
-      precioTotal: cotizacion.precioTotal,
-      alcance: cotizacion.alcance,
-      condiciones: cotizacion.condiciones,
-      estado: cotizacion.estado,
-      fechaEnvio: cotizacion.fechaEnvio,
-      fechaRespuesta: cotizacion.fechaRespuesta,
-      fechaVencimiento: cotizacion.fechaVencimiento,
-      trabajador: {
-        idPerfil: cotizacion.perfil.idPerfil,
-        nombres: cotizacion.perfil.usuario.nombres,
-        apellidos: cotizacion.perfil.usuario.apellidos,
-        descripcion: cotizacion.perfil.descripcion,
-        anosExperiencia: cotizacion.perfil.anosExperiencia,
-      },
-    }));
+    return cotizaciones.map((cotizacion) => {
+      const fechaReg = cotizacion.perfil.usuario.fechaRegistro
+        ? new Date(cotizacion.perfil.usuario.fechaRegistro)
+        : null;
+      const diasRegistro =
+        fechaReg && !Number.isNaN(fechaReg.getTime())
+          ? Math.max(
+              0,
+              Math.floor((Date.now() - fechaReg.getTime()) / (1000 * 60 * 60 * 24)),
+            )
+          : null;
+
+      return {
+        idCotizacion: cotizacion.idCotizacion,
+        idSolicitud,
+        precioManoObra: cotizacion.precioManoObra,
+        precioMateriales: cotizacion.precioMateriales,
+        precioTotal: cotizacion.precioTotal,
+        alcance: cotizacion.alcance,
+        condiciones: cotizacion.condiciones,
+        estado: cotizacion.estado,
+        fechaEnvio: cotizacion.fechaEnvio,
+        fechaRespuesta: cotizacion.fechaRespuesta,
+        fechaVencimiento: cotizacion.fechaVencimiento,
+        trabajador: {
+          idPerfil: cotizacion.perfil.idPerfil,
+          nombres: cotizacion.perfil.usuario.nombres,
+          apellidos: cotizacion.perfil.usuario.apellidos,
+          descripcion: cotizacion.perfil.descripcion,
+          anosExperiencia: cotizacion.perfil.anosExperiencia,
+          fechaRegistro: cotizacion.perfil.usuario.fechaRegistro,
+          esNuevoPrestador: diasRegistro !== null && diasRegistro <= 7,
+        },
+      };
+    });
   }
 
   async responderCotizacion(
