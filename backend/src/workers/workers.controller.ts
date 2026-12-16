@@ -47,6 +47,20 @@ export class WorkersController {
     return this.workersService.actualizarMiPerfil(usuario.idUsuario, dto);
   }
 
+  @Get('me/response-time')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Consultar tiempo promedio de respuesta del trabajador según sus cotizaciones enviadas',
+  })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Rol.TRABAJADOR)
+  obtenerMiTiempoPromedioRespuesta(@CurrentUser() usuario: Usuario) {
+    return this.workersService.obtenerTiempoPromedioRespuesta(
+      usuario.idUsuario,
+    );
+  }
+
   // Solo perfiles aprobados son visibles públicamente. No requiere autenticación.
   @Get(':idPerfil')
   @ApiOperation({ summary: 'Consultar perfil público aprobado de un trabajador' })

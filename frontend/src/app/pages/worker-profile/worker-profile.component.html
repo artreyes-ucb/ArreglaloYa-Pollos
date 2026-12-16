@@ -33,6 +33,94 @@
     </div>
   }
 
+  <section class="response-card" aria-labelledby="response-time-title">
+    <div class="response-card__header">
+      <div>
+        <h2 id="response-time-title">Tiempo promedio de respuesta</h2>
+        <p class="section-description">
+          Promedio desde la publicación de una solicitud hasta que envías tu cotización.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        class="btn-secondary"
+        (click)="cargarTiempoRespuesta()"
+        [disabled]="cargandoTiempoRespuesta()"
+      >
+        {{ cargandoTiempoRespuesta() ? 'Actualizando...' : 'Actualizar' }}
+      </button>
+    </div>
+
+    @if (cargandoTiempoRespuesta()) {
+      <p class="response-state">Calculando tiempo promedio de respuesta...</p>
+    } @else if (errorTiempoRespuesta()) {
+      <div class="message message-error" role="alert">
+        {{ errorTiempoRespuesta() }}
+      </div>
+    } @else {
+      @if (tiempoRespuesta(); as metrica) {
+        @if (!metrica.tieneInformacion) {
+          <p class="response-state response-state--empty">
+            Sin información disponible todavía. Cuando envíes tu primera
+            cotización a una solicitud, aquí verás tu tiempo promedio de
+            respuesta.
+          </p>
+        } @else {
+          <div class="response-grid">
+            <div class="response-metric response-metric--main">
+              <span class="response-metric__label">Tiempo promedio</span>
+              <strong class="response-metric__value">
+                {{ formatearSegundos(metrica.tiempoPromedioSegundos) }}
+              </strong>
+              @if (metrica.tiempoPromedioMinutos !== null) {
+                <span class="response-metric__hint">
+                  {{ metrica.tiempoPromedioMinutos | number: '1.2-2' }} min
+                </span>
+              }
+            </div>
+
+            <div class="response-metric">
+              <span class="response-metric__label">Solicitudes respondidas</span>
+              <strong class="response-metric__value">
+                {{ metrica.totalSolicitudesRespondidas }}
+              </strong>
+              <span class="response-metric__hint">
+                {{ metrica.totalCotizacionesEnviadas }}
+                {{
+                  metrica.totalCotizacionesEnviadas === 1
+                    ? 'cotización enviada'
+                    : 'cotizaciones enviadas'
+                }}
+              </span>
+            </div>
+
+            <div class="response-metric">
+              <span class="response-metric__label">Respuesta más rápida</span>
+              <strong class="response-metric__value">
+                {{ formatearMinutos(metrica.tiempoMinimoMinutos) }}
+              </strong>
+            </div>
+
+            <div class="response-metric">
+              <span class="response-metric__label">Respuesta más lenta</span>
+              <strong class="response-metric__value">
+                {{ formatearMinutos(metrica.tiempoMaximoMinutos) }}
+              </strong>
+            </div>
+          </div>
+
+          @if (metrica.ultimaRespuestaEn) {
+            <p class="response-footnote">
+              Última cotización enviada:
+              {{ metrica.ultimaRespuestaEn | date: 'dd/MM/yyyy HH:mm' }}
+            </p>
+          }
+        }
+      }
+    }
+  </section>
+
   @if (cargando()) {
     <div class="profile-card">
       Cargando perfil profesional...

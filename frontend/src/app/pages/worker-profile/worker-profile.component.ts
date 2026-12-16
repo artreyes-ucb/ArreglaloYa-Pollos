@@ -1,3 +1,4 @@
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize, forkJoin, timeout } from 'rxjs';
@@ -6,6 +7,7 @@ import {
   WorkersService,
   PerfilTrabajador,
   ServicioTrabajadorPayload,
+  TiempoPromedioRespuesta,
 } from '../../core/services/workers.service';
 
 import { RequestsService } from '../../core/services/requests.service';
@@ -20,7 +22,7 @@ import { mensajeDeError } from '../../core/utils/http-error.util';
 @Component({
   selector: 'app-worker-profile',
   standalone: true,
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, DatePipe, DecimalPipe],
   templateUrl: './worker-profile.component.html',
   styleUrl: './worker-profile.component.css',
 })
@@ -39,6 +41,10 @@ export class WorkerProfileComponent implements OnInit {
   protected readonly datosCargados = signal(false);
   protected readonly error = signal('');
   protected readonly exito = signal('');
+
+  protected readonly tiempoRespuesta = signal<TiempoPromedioRespuesta | null>(null);
+  protected readonly cargandoTiempoRespuesta = signal(true);
+  protected readonly errorTiempoRespuesta = signal('');
 
   private crearServicio(servicio?: ServicioTrabajadorPayload) {
     return this.fb.nonNullable.group({
@@ -98,6 +104,64 @@ export class WorkerProfileComponent implements OnInit {
 
   ngOnInit(): void {
     this.cargarDatos();
+    this.cargarTiempoRespuesta();
+  }
+
+  protected cargarTiempoRespuesta(): void {
+    this.cargandoTiempoRespuesta.set(true);
+    this.errorTiempoRespuesta.set('');
+
+    this.workers
+      .obtenerTiempoPromedioRespuesta()
+      .pipe(
+        timeout(15000),
+        finalize(() => this.cargandoTiempoRespuesta.set(false)),
+      )
+      .subscribe({
+        next: (metrica) => this.tiempoRespuesta.set(metrica),
+        error: (error: unknown) => {
+          this.tiempoRespuesta.set(null);
+          this.errorTiempoRespuesta.set(
+            mensajeDeError(
+              error,
+              'No se pudo calcular el tiempo promedio de respuesta.',
+            ),
+          );
+        },
+      });
+  }
+
+  protected formatearSegundos(segundos: number | null): string {
+    if (segundos === null || !Number.isFinite(segundos) || segundos < 0) {
+      return 'Sin información';
+    }
+
+    const totalSegundos = Math.round(segundos);
+    if (totalSegundos < 60) {
+      return `${totalSegundos} s`;
+    }
+
+    const totalMinutos = Math.floor(totalSegundos / 60);
+    const segundosRestantes = totalSegundos % 60;
+
+    if (totalMinutos < 60) {
+      return segundosRestantes > 0
+        ? `${totalMinutos} min ${segundosRestantes} s`
+        : `${totalMinutos} min`;
+    }
+
+    const horas = Math.floor(totalMinutos / 60);
+    const minutosRestantes = totalMinutos % 60;
+    return minutosRestantes > 0
+      ? `${horas} h ${minutosRestantes} min`
+      : `${horas} h`;
+  }
+
+  protected formatearMinutos(minutos: number | null): string {
+    if (minutos === null || !Number.isFinite(minutos) || minutos < 0) {
+      return 'Sin información';
+    }
+    return this.formatearSegundos(minutos * 60);
   }
 
   protected cargarDatos(): void {

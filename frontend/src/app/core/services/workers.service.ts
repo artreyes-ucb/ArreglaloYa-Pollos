@@ -76,6 +76,19 @@ export interface PerfilTrabajador {
   }[];
 }
 
+export interface TiempoPromedioRespuesta {
+  idPerfil: string;
+  totalSolicitudesRespondidas: number;
+  totalCotizacionesEnviadas: number;
+  tiempoPromedioMinutos: number | null;
+  tiempoPromedioSegundos: number | null;
+  tiempoMinimoMinutos: number | null;
+  tiempoMaximoMinutos: number | null;
+  ultimaRespuestaEn: string | null;
+  tieneInformacion: boolean;
+  mensaje: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class WorkersService {
   private readonly http = inject(HttpClient);
@@ -93,6 +106,12 @@ export class WorkersService {
     return this.http.patch<PerfilTrabajador>(
       `${this.baseUrl}/me`,
       payload
+    );
+  }
+
+  obtenerTiempoPromedioRespuesta(): Observable<TiempoPromedioRespuesta> {
+    return this.http.get<TiempoPromedioRespuesta>(
+      `${this.baseUrl}/me/response-time`
     );
   }
 
